@@ -14,3 +14,7 @@ Then open http://localhost:8765. Add `--lan` to open it from a phone on the same
 - **Instrument**: paint partial amplitudes, drag partials in frequency, stretch the octave, add piano-style stiffness, or type ratios directly. The landscape and the synth both use exactly this spectrum.
 
 The model is Plomp–Levelt in Sethares' parameterisation, summed over every pair of partials from different notes. It's evaluated per texel in a fragment shader (`src/renderer.js`), with a CPU mirror in `src/dissonance.js`.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).
