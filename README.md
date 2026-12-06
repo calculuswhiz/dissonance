@@ -2,6 +2,8 @@
 
 A 3D sensory-dissonance visualizer with an additive instrument builder. It uses WebGL2 and plain ES modules, so there's no build step.
 
+**Try it: https://calculuswhiz.github.io/dissonance/**
+
 It needs a browser with WebGL2 (any current desktop or mobile browser). To run it locally:
 
 ```bash
