@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dissonance — roughness landscapes</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header id="nav">
+    <button id="about-btn" class="nav-brand" data-tip="What this is and how the roughness is computed.">
+      <span class="nav-brand-name">Dissonance</span>
+      <svg class="info" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2V11.2" /><circle class="dot" cx="8" cy="4.9" r="0.6" /></svg>
+    </button>
+    <div class="nav-tabs" role="tablist" aria-label="Panels">
+      <button role="tab" data-panel="left" aria-controls="left" aria-selected="false" data-tip="The Timbre panel: what one note is made of.">Timbre</button>
+      <button role="tab" data-panel="right" aria-controls="right" aria-selected="false" data-tip="The Harmony panel: the dyad curve, the readout and the chord tuner.">Harmony</button>
+      <button role="tab" data-panel="stage" aria-controls="stage" aria-selected="false" data-tip="The 3D roughness landscape (L).">Landscape</button>
+    </div>
+    <button id="stage-btn" class="nav-toggle" aria-pressed="true" data-tip="Show or hide the 3D landscape (L). Hiding it gives its space to the panels; the readout, tuner and dyad curve keep working."><span id="stage-label">Hide 3D</span><svg class="cube" viewBox="0 0 16 16" aria-hidden="true"><path class="cube-top" d="M8 1.75 14 5.25 8 8.75 2 5.25Z" /><path d="M8 1.75 14 5.25V10.75L8 14.25 2 10.75V5.25ZM2 5.25 8 8.75 14 5.25M8 8.75V14.25" /></svg></button>
+    <button id="help-btn" class="nav-help" aria-pressed="false" aria-label="Help mode: click anything to see what it does">?</button>
+  </header>
+  <div id="app">
+    <section id="left" class="panel" aria-labelledby="left-title">
+      <header class="panel-head" data-tip="Everything about a single note: which partials it has, how loud and where they sit, which intervals that makes smooth or rough (the dyad curve), and how a played note starts and fades. Changing anything here reshapes the landscape and the curve.">
+        <span class="panel-title" id="left-title">Timbre</span><span class="panel-sub">tonal quality</span>
+        <nav class="panel-nav" aria-label="Timbre sections">
+          <a href="#sec-instrument" data-tip="Jump to the instrument builder: presets, partial amplitudes and tuning.">Instrument</a>
+          <a href="#sec-curve" data-tip="Jump to the two-note dissonance curve: which intervals this timbre makes smooth or rough, at the root pitch set there.">Dyad curve</a>
+          <a href="#sec-sound" data-tip="Jump to sound settings: envelope and volume.">Sound</a>
+        </nav>
+      </header>
+      <div class="panel-body">
+        <section id="sec-instrument">
+          <h2>Instrument</h2>
+          <div id="preset-groups" class="tabs" role="tablist"></div>
+          <div id="presets" class="chips"></div>
+
+          <div class="sub">Partial amplitudes
+            <span class="sub-tools"><em>drag · scroll · ⇧ fine</em>
+              <span class="seg inline mini" id="amp-scale">
+                <button data-scale="lin" class="on" data-tip="Linear amplitude axis: bar height (and the spectrum's stem height) is the partial's amplitude (0 to 1).">lin</button>
+                <button data-scale="db" data-tip="Decibel axis from 0 dB down to −54 dB, for the bars and the spectrum's stems, so quiet partials get as much room as loud ones. Each gridline is 12 dB.">dB</button>
+              </span>
+            </span>
+          </div>
+          <canvas id="amp-canvas" class="editor" data-tip="Drag across the bars to paint each partial's amplitude; drag to the bottom to silence one. Shift-drag adjusts just the partial you started on, at a tenth of the speed. Scroll over a bar to step it (0.01, or 1 dB on the dB scale; Shift for 10× finer). Clicking a bar only picks it for the number fields below; painting starts once you drag. Amber bars are off the harmonic series."></canvas>
+
+          <div class="sub">Spectrum <em>drag partials sideways · dbl-click resets</em></div>
+          <canvas id="spec-canvas" class="editor" data-tip="Partials on a log-frequency axis; faint lines are the harmonic series. Drag a partial's handle (or anywhere in its column) sideways to retune it; it snaps gently to whole harmonics. Double-click to put it back on its harmonic. Stem heights only show amplitude, on the same lin/dB scale as the bars above, which is where loudness is set."></canvas>
+
+          <div class="sub">Partial phases <em>drag · scroll · ⇧ fine · dbl-click 0°</em></div>
+          <canvas id="phase-canvas" class="editor" data-tip="Each partial's starting phase, from −180° (bottom) to +180° (top); the midline is 0°, a plain sine. +90° makes it a cosine; ±180° flips its sign. Click a column to pick it for the number fields without changing it; drag across to paint (it snaps to multiples of 45°), Shift-drag to fine-tune one partial without snapping, scroll over a column to step it by 15° (Shift: 1°), double-click to put it back to 0°. Phase changes the waveform's shape, not the roughness, and is hard to hear in steady tones."></canvas>
+
+          <div class="nums partial-nums">
+            <div class="p-head">
+              <span id="p-name" data-tip="The partial the number fields edit. Click a bar, spectrum stem or phase column to pick another.">Partial 1</span>
+              <button id="play-partial" class="play-mini" aria-label="Play this partial alone" data-tip="Play this partial on its own, at the root pitch times its ratio and with its phase, using the Sound envelope (P).">
+                <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.2 10 6 3.5 9.8Z" /></svg>Play
+              </button>
+            </div>
+            <label data-tip="Frequency of the picked partial as a ratio to the fundamental. Type a decimal or a fraction (2.756, 7/4) and press Enter; Esc puts the old value back. Octave stretch and stiffness still apply to the other partials."><span>Ratio</span><input type="text" id="p-ratio" inputmode="decimal" spellcheck="false" autocomplete="off" /></label>
+            <label data-tip="Amplitude of the picked partial, 0–1. Below 0.002 it is silent. ↑/↓ step it."><span>Amp</span><input type="number" id="p-amp" min="0" max="1" step="0.001" /></label>
+            <label data-tip="The same amplitude in decibels (0 dB = 1). ↑/↓ step it by 0.1 dB."><span>dB</span><input type="number" id="p-db" max="0" step="0.1" /></label>
+            <label data-tip="Starting phase of the picked partial in degrees (−180 to 180). 0 = sine, 90 = cosine, 180 = inverted. ↑/↓ step it by 1°."><span>φ</span><input type="number" id="p-phase" min="-180" max="180" step="1" /><em>°</em></label>
+          </div>
+
+          <div class="sub">Waveform <em id="wave-caption">3 periods of the fundamental</em></div>
+          <canvas id="wave-canvas" class="editor" data-tip="What one note of this instrument looks like: the sum of its partials as sine waves, all starting together as the synth plays them (with each preset’s phases, e.g. the triangle’s alternating signs), over three periods of the fundamental (the white ticks). Harmonic timbres repeat exactly every period; inharmonic ones change from one period to the next. The faint dotted line is the fundamental on its own."></canvas>
+
+          <label class="ctl" data-tip="How many partials the instrument has (1–24)."><span>Partials</span><input id="partials" type="range" min="1" max="24" step="1" /><output id="partials-out"></output></label>
+          <label class="ctl" data-tip="Size of the 'octave' between partials 1 and 2. 1200¢ is harmonic; other values stretch or compress the whole series (partial n sits at n^(stretch/1200))."><span>Octave stretch</span><input id="stretch" type="range" min="1080" max="1320" step="1" /><output id="stretch-out"></output></label>
+          <label class="ctl" data-tip="Piano-string stiffness B: partial n sits at n·√(1+B·n²), so upper partials run progressively sharp."><span>Stiffness (B)</span><input id="inharm" type="range" min="0" max="1" step="0.005" /><output id="inharm-out"></output></label>
+          <label class="ctl" data-tip="Reshape the amplitudes of all audible partials to 1/n^tilt: 0 = flat, 1 = sawtooth-like, 2 = triangle-like."><span>Spectral tilt</span><input id="tilt" type="range" min="0" max="2.5" step="0.05" value="1" /><output></output></label>
+          <div class="btn-group">
+            <span>Reset</span>
+            <div class="row-buttons">
+              <button id="reset-all" data-tip="Start over with the default instrument: 24 harmonic partials at 1/n amplitude (same as the Sawtooth preset).">All</button>
+              <button id="reset-detune" data-tip="Restore a pure harmonic series: clears per-partial detuning, octave stretch and stiffness. Amplitudes and partial count are kept.">Tuning</button>
+              <button id="reset-levels" data-tip="Set every partial's amplitude back to 1/n (sawtooth-like) and the tilt to 1. Tuning and partial count are kept.">Levels</button>
+            </div>
+          </div>
+          <div class="btn-group">
+            <span>Shape</span>
+            <div class="row-buttons">
+              <button id="odd-only" data-tip="Silence the even-numbered partials for a hollow, clarinet-like spectrum.">Odd only</button>
+              <button id="flatten" data-tip="Set every partial to full amplitude.">Flatten</button>
+            </div>
+          </div>
+
+        </section>
+
+        <section id="sec-curve">
+          <h2>Dyad curve</h2>
+          <canvas id="curve" data-tip="Roughness of two notes as the interval above the root grows. Gold labels are local minima, named by the nearest simple ratio: click one to play exactly that interval. Clicking the curve plays the interval under the pointer (snapping to a nearby minimum)."></canvas>
+          <label class="ctl" data-tip="Frequency of the lowest note. Roughness depends on register because the ear's critical bandwidth does, so the curve's valleys shift as the root moves. It also sets the pitch of every note played and the landscape."><span>Root</span><input id="f0" type="range" min="0" max="1" step="0.001" data-wheel="0.020833333333" data-wheel-name="semitone" /><output id="f0-out"></output></label>
+          <p class="note">Roughness of two notes against the root. Gold labels are local minima, named by the nearest simple ratio. Click a label, or anywhere on the curve, to play it.</p>
+        </section>
+
+        <section id="sec-sound">
+          <h2>Sound</h2>
+          <canvas id="env-canvas" class="editor" data-tip="Envelope of one played note with the current instrument and settings: levels in dB, so steady decays are straight lines. The white outline is the overall level, coloured lines are the strongest partials (mint = low, amber = high). Damping makes high partials fade faster; the dotted line is the volume level. A playhead runs across when a note plays."></canvas>
+          <label class="ctl" data-tip="Fade-in time of each played note."><span>Attack</span><input id="attack" type="range" min="0.002" max="0.6" step="0.001" /><output id="attack-out"></output></label>
+          <label class="ctl" data-tip="Time for the fundamental to fade by about 60 dB."><span>Decay</span><input id="decay" type="range" min="0.3" max="10" step="0.1" /><output id="decay-out"></output></label>
+          <label class="ctl" data-tip="How much faster higher partials die away than the fundamental (0 = all decay together)."><span>Damping</span><input id="damping" type="range" min="0" max="2" step="0.05" /><output id="damping-out"></output></label>
+          <label class="ctl" data-tip="Master output level."><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.01" /><output id="volume-out"></output></label>
+        </section>
+      </div>
+      <div class="panel-foot row-buttons">
+        <button id="play-note" data-tip="Play one note of the current instrument at the root pitch, with the Sound envelope (N).">Play note <kbd>N</kbd></button>
+      </div>
+    </section>
+
+    <main id="stage">
+      <canvas id="gl" data-tip="Drag to orbit, scroll to zoom, click to pin and play a chord."></canvas>
+      <div id="labels"></div>
+      <div id="zoom" role="group" aria-label="Zoom">
+        <button id="zoom-in" aria-label="Zoom in" data-tip="Zoom in.">+</button>
+        <div class="zoom-track"><input id="zoom-slider" type="range" min="0" max="100" step="0.1" aria-label="Zoom" data-tip="Zoom: up moves the camera in, down backs it off. Scrolling over the landscape does the same; R resets the view." /></div>
+        <button id="zoom-out" aria-label="Zoom out" data-tip="Zoom out.">−</button>
+      </div>
+      <div id="topbar">
+        <div class="hud-left">
+          <div id="legend" data-tip="Surface colour: roughness relative to the rest of the landscape.">
+            <span>consonant</span><i></i><span>rough</span>
+          </div>
+        </div>
+        <div class="hud-right">
+          <div class="hud-row">
+            <div class="seg" id="range">
+              <button data-range="1200" class="on" data-tip="Show intervals up to one octave (1200¢).">1 oct</button>
+              <button data-range="1900" data-tip="Show intervals up to an octave and a fifth (1900¢).">1 oct + 5th</button>
+              <button data-range="2400" data-tip="Show intervals up to two octaves (2400¢).">2 oct</button>
+            </div>
+            <div class="seg"><button id="view-btn" aria-expanded="false" aria-controls="view-panel" data-tip="Display options for the landscape: height, resolution, grid lines, contours and labels (V)."><svg class="sliders" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h12M2 11.5h12" /><circle cx="10.5" cy="4.5" r="1.8" /><circle cx="5.5" cy="11.5" r="1.8" /></svg>View</button></div>
+          </div>
+          <div id="view-panel" role="group" aria-label="Landscape view options" hidden>
+            <div class="view-head"><span>View</span><button class="view-close" aria-label="Close view options" data-tip="Close (Esc or V).">×</button></div>
+            <label class="ctl" data-tip="Vertical scale of the landscape."><span>Height</span><input id="scale" type="range" min="0.2" max="1.6" step="0.01" /><output id="scale-out"></output></label>
+            <label class="ctl" data-tip="Exponent applied to roughness before it becomes height. Below 1 lifts the valleys so small differences show; above 1 emphasises the peaks."><span>Height curve</span><input id="gamma" type="range" min="0.3" max="1.5" step="0.01" /><output id="gamma-out"></output></label>
+            <label class="ctl" data-tip="Grid size of the GPU computation. Higher is sharper but slower to update."><span>Resolution</span><input id="res" type="range" min="64" max="384" step="32" /><output id="res-out"></output></label>
+            <div class="toggles">
+              <label data-tip="Grid lines every 100¢ (12-tone equal temperament)."><input type="checkbox" id="t-tet" checked /> 12-TET grid</label>
+              <label data-tip="Gold lines at simple just-intonation ratios (6/5, 5/4, 3/2, …)."><input type="checkbox" id="t-ji" checked /> Just ratios</label>
+              <label data-tip="Iso-roughness contour lines on the surface."><input type="checkbox" id="t-contour" checked /> Contours</label>
+              <label data-tip="Label the deepest valleys with their nearest whole-number chord. Click a label to play it."><input type="checkbox" id="t-minima" checked /> Minima labels</label>
+              <label data-tip="Orthographic view: no perspective, so every cell and peak is drawn at the same scale wherever it sits, and grid lines stay parallel. Seen from straight above (drag down), the landscape becomes a flat map."><input type="checkbox" id="t-ortho" /> Orthographic</label>
+              <label hidden data-tip="Scale each register's row to its own maximum, so the shape at high pitches isn't dwarfed by the bass."><input type="checkbox" id="t-rows" checked /> Normalize per register</label>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="hint">drag to orbit · scroll to zoom · click to play · <kbd>space</kbd> drone · <kbd>A</kbd> arpeggio · <kbd>←↑↓→</kbd> nudge · <kbd>R</kbd> reset view</div>
+      <div id="error" hidden></div>
+    </main>
+
+    <section id="right" class="panel" aria-labelledby="right-title">
+      <header class="panel-head" data-tip="Chords played with the timbre on the left: what the landscape shows, the chord under the cursor or pin, and the tuner for adjusting it.">
+        <span class="panel-title" id="right-title">Harmony</span><span class="panel-sub">how notes sound together</span>
+        <nav class="panel-nav" aria-label="Harmony sections">
+          <a href="#sec-readout" data-tip="Jump to the readout for the chord under the cursor or pinned.">Readout</a>
+          <a href="#tuner" data-tip="Jump to the chord tuner: just vs 12-TET chords and fine adjustment.">Tuner</a>
+        </nav>
+      </header>
+      <div class="panel-body">
+        <section id="sec-mode">
+          <div class="seg inline" id="mode" role="group" aria-label="What the landscape, readout and tuner explore">
+            <button data-mode="0" class="on" data-tip="Roughness of a three-note chord: lower interval × upper interval. Sets the landscape, the readout and the tuner.">Triad landscape</button>
+            <button data-mode="1" data-tip="Roughness of a two-note interval as the lower note moves across five octaves (55–1760 Hz). Sets the landscape, the readout and the tuner.">Dyad × register</button>
+          </div>
+        </section>
+
+        <section id="sec-readout">
+          <h2 id="readout-title">Cursor</h2>
+          <div id="readout"></div>
+        </section>
+
+        <section id="tuner">
+          <h2>Chord tuner</h2>
+          <div id="chords" class="chips small"></div>
+          <div class="tuner-row">
+            <div class="seg inline" id="tuning">
+              <button data-t="just" class="on" data-tip="Pin chords in just intonation: exact whole-number frequency ratios. On the pad the just chord is the gold ring."><svg class="mark" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4" stroke="#ffd16b" /></svg>Just</button>
+              <button data-t="et" data-tip="Pin chords in 12-tone equal temperament: every semitone exactly 100¢. On the pad the 12-TET chord is the white square."><svg class="mark" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" stroke="#e6e9f0" /></svg>12-TET</button>
+            </div>
+            <div class="seg inline" id="span">
+              <button data-span="10" data-tip="Pad shows ±10¢ around the pin.">±10</button>
+              <button data-span="25" class="on" data-tip="Pad shows ±25¢ around the pin.">±25</button>
+              <button data-span="50" data-tip="Pad shows ±50¢ around the pin.">±50</button>
+              <button data-span="100" data-tip="Pad shows ±100¢ around the pin.">±100</button>
+            </div>
+          </div>
+          <canvas id="pad" data-tip="Zoomed roughness map around the pinned chord. Drag to retune both intervals at once; you'll hear a held drone while you drag. Gold lines are just ratios (dashed diagonals: just outer intervals), dotted lines are 12-TET. Ring = just chord, square = 12-TET chord. Scroll to zoom in or out around the pointer (±2¢ to ±300¢); double-click to re-centre on the pin."></canvas>
+          <div class="pad-caption"><span id="pad-y-label">↑ upper</span><span id="pad-range" data-tip="Current zoom: the pad shows this many cents either side of its centre. Scroll over the pad to change it."></span><span id="pad-x-label">lower →</span></div>
+          <div class="nums">
+            <label data-tip="Lower interval in cents (root → middle note). Type a value or use ←/→."><span id="tx-label">Lower</span><input type="number" id="tune-x" step="0.1" /><em>¢</em></label>
+            <label data-tip="Upper interval in cents (middle → top note). Type a value or use ↑/↓."><span id="ty-label">Upper</span><input type="number" id="tune-y" step="0.1" /><em id="ty-unit">¢</em></label>
+          </div>
+          <div id="tune-delta"></div>
+          <p class="note">Arrow keys nudge the pin by 1¢. Hold Shift for 10¢, Alt for 0.1¢.</p>
+        </section>
+      </div>
+      <div class="panel-foot row-buttons">
+        <button id="play" data-tip="Play the chord under the cursor, or the pinned chord (Enter).">Play <kbd>↵</kbd></button>
+        <button id="arp" data-tip="Play the notes one after another, low to high (A).">Arpeggio <kbd>A</kbd></button>
+        <button id="drone" aria-pressed="false" data-tip="Sustain the chord and follow the cursor or pin, so you can hear beating change as you move (Space).">Drone <kbd>␣</kbd></button>
+      </div>
+    </section>
+  </div>
+  <dialog id="about" aria-labelledby="about-title" tabindex="-1">
+    <div class="about-head">
+      <h2 id="about-title">Dissonance</h2>
+      <button class="about-close" aria-label="Close" data-tip="Close (Esc).">×</button>
+    </div>
+    <p class="about-lede">Sensory roughness of intervals and chords, computed from the spectrum you build.</p>
+    <h3>How it's computed</h3>
+    <p>Each pair of sine partials <i>(f₁,a₁)</i>, <i>(f₂,a₂)</i> contributes roughness following the Plomp–Levelt curve, in Sethares' form:</p>
+    <p class="formula">d = min(a₁,a₂)·(e<sup>−3.51·s·Δf</sup> − e<sup>−5.75·s·Δf</sup>)<br />s = 0.24 / (0.0207·f<sub>min</sub> + 18.96)</p>
+    <p>A chord's dissonance is the sum over every pair of partials from different notes. Valleys are where partials line up or sit far apart, so they change with the timbre. With harmonic partials the valleys fall on simple ratios. Stretch or detune the partials and the valleys move with them.</p>
+    <p>The landscape is evaluated per texel in a fragment shader, then used as a heightfield.</p>
+    <p class="about-foot">Press <kbd>?</kbd> for help mode: click anything to see what it does.</p>
+  </dialog>
+  <script type="module" src="src/tips.js"></script>
+  <script type="module" src="src/nav.js"></script>
+  <script type="module" src="src/wheel.js"></script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,681 @@
+import {
+  createRenderer, rendererSetTimbre, rendererInvalidate, rendererComputeField, rendererComputeRegion, rendererComputeDyad,
+  rendererValueAt, rendererWorldAt, rendererOrbit, rendererZoom, rendererZoomLevel, rendererSetZoomLevel, rendererResetCamera, rendererProject,
+  rendererPick, rendererRequestDraw, rendererDrawFrame, rendererFrequencies, rendererAxisAt,
+} from './renderer.js';
+import {
+  createSynth, synthSetVolume, synthSetTimbre, synthPluck, synthStartDrone, synthRetuneDrone, synthStopDrone,
+} from './audio.js';
+import { createInstrumentEditor, instrumentEditorSetF0 } from './instrument.js';
+import { createDyadCurve, dyadCurveUpdate, dyadCurveSetMarkers, DYAD_SAMPLES } from './curve.js';
+import {
+  createTunerPad, tunerPadRecenter, tunerPadSetSpan, tunerPadFollowPin, tunerPadUpdate, tunerPadDraw, TRIADS, DYADS,
+} from './tuner.js';
+import { createEnvelopeView, envelopeViewUpdate } from './envelope.js';
+import { createTouchGuard } from './touchguard.js';
+import {
+  buildTimbre, partialRatio, chordDissonance, approxRatio, approxChord, intervalName, noteName, fmtCents, JUST,
+} from './dissonance.js';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('gl');
+const labelsRoot = $('labels');
+
+let renderer;
+try {
+  renderer = createRenderer(canvas);
+} catch (error) {
+  $('error').hidden = false;
+  $('error').textContent = error.message;
+  throw error;
+}
+const synth = createSynth();
+const envelope = createEnvelopeView($('env-canvas'), synth);
+
+const state = {
+  mode: 0,
+  range: 1200,
+  f0: 220,
+  hover: null, // {x, y} in axis units
+  pin: { x: 386.3, y: 315.6 },
+  ref: TRIADS[0], // reference chord for the tuner (null once you pin something else)
+  tuning: 'just',
+  showMinima: true,
+  drone: false,
+};
+let timbre = null;
+let timbreVersion = 0;
+let padDrone = false; // temporary drone while dragging the tuner pad
+
+// ---------------------------------------------------------------- settling
+// Work too slow to redo on every step of a drag (the valley labels, and the dyad curve when
+// the GPU can't compute it). An isolated change is handled on the next frame; a run of
+// changes waits until they pause for SETTLE_MS, so a drag pays for it once at the end instead
+// of every frame.
+const SETTLE_MS = 120;
+const createSettler = () => ({ due: 0, changedAt: -Infinity });
+function settlerMark(settler) {
+  const now = performance.now();
+  settler.due = now - settler.changedAt > SETTLE_MS ? now : now + SETTLE_MS;
+  settler.changedAt = now;
+}
+// True once a marked change is due (at once if `immediately`); it then counts as handled.
+function settlerTake(settler, immediately = false) {
+  if (!settler.due || (!immediately && performance.now() < settler.due)) return false;
+  settler.due = 0;
+  return true;
+}
+const settlerPending = (settler) => settler.due > 0;
+const curveSettler = createSettler();
+const minimaSettler = createSettler();
+settlerMark(curveSettler);
+
+// ---------------------------------------------------------------- instrument
+const editor = createInstrumentEditor(onTimbreChange);
+instrumentEditorSetF0(editor, state.f0);
+function onTimbreChange() {
+  timbre = buildTimbre(editor.inst);
+  rendererSetTimbre(renderer, timbre);
+  synthSetTimbre(synth, timbre);
+  timbreVersion++;
+  settlerMark(curveSettler);
+}
+onTimbreChange();
+
+let curveMarkerKey = null; // markers last sent to the curve, so unchanged ones aren't redrawn
+const curve = createDyadCurve($('curve'), (cents) => {
+  const frequencies = state.mode === 0 ? [state.f0, state.f0 * Math.pow(2, cents / 1200)] : [state.f0, state.f0 * Math.pow(2, cents / 1200)];
+  synthPluck(synth, frequencies);
+});
+
+// ---------------------------------------------------------------- controls
+function bind(id, { value, toValue = (value) => value, fromValue = (value) => value, format, onInput }) {
+  const input = $(id);
+  const output = input.parentElement.querySelector('output');
+  input.value = fromValue(value);
+  if (output) output.textContent = format(value);
+  input.addEventListener('input', () => {
+    const next = toValue(+input.value);
+    onInput(next);
+    if (output) output.textContent = format(next);
+  });
+}
+
+const formatHz = (frequency) => `${noteName(frequency).name} ${Math.round(frequency)}`;
+bind('f0', {
+  value: state.f0,
+  toValue: (value) => 55 * Math.pow(2, value * 4),
+  fromValue: (frequency) => Math.log2(frequency / 55) / 4,
+  format: formatHz,
+  onInput: (frequency) => {
+    state.f0 = frequency;
+    renderer.params.f0 = frequency;
+    instrumentEditorSetF0(editor, frequency);
+    if (state.mode === 0) rendererInvalidate(renderer);
+    settlerMark(curveSettler);
+  },
+});
+bind('attack', { value: synth.params.attack, format: (value) => `${Math.round(value * 1000)}ms`, onInput: (value) => (synth.params.attack = value) });
+bind('decay', { value: synth.params.decay, format: (value) => `${value.toFixed(1)}s`, onInput: (value) => (synth.params.decay = value) });
+bind('damping', { value: synth.params.damping, format: (value) => value.toFixed(2), onInput: (value) => (synth.params.damping = value) });
+bind('volume', { value: synth.params.volume, format: (value) => `${Math.round(value * 100)}%`, onInput: (value) => synthSetVolume(synth, value) });
+bind('scale', { value: renderer.params.scale, format: (value) => value.toFixed(2), onInput: (value) => (renderer.params.scale = value) });
+bind('gamma', { value: renderer.params.gamma, format: (value) => value.toFixed(2), onInput: (value) => (renderer.params.gamma = value) });
+bind('res', {
+  value: renderer.params.res,
+  format: (value) => `${value}²`,
+  onInput: (value) => {
+    renderer.params.res = value;
+    rendererInvalidate(renderer);
+  },
+});
+$('tilt').addEventListener('input', (event) => (event.target.parentElement.querySelector('output').textContent = (+event.target.value).toFixed(2)));
+$('tilt').parentElement.querySelector('output').textContent = '1.00';
+
+const flagToggle = (id, bit) =>
+  $(id).addEventListener('change', (event) => {
+    renderer.params.flags = event.target.checked ? renderer.params.flags | bit : renderer.params.flags & ~bit;
+  });
+flagToggle('t-tet', 1);
+flagToggle('t-ji', 2);
+flagToggle('t-contour', 4);
+$('t-rows').addEventListener('change', (event) => {
+  renderer.params.normRows = event.target.checked;
+  rendererInvalidate(renderer);
+});
+$('t-ortho').addEventListener('change', (event) => (renderer.params.orthographic = event.target.checked));
+$('t-minima').addEventListener('change', (event) => {
+  state.showMinima = event.target.checked;
+  rebuildMinima();
+});
+
+for (const button of document.querySelectorAll('#mode button'))
+  button.onclick = () => {
+    state.mode = +button.dataset.mode;
+    state.pin = { x: 0, y: Math.log2(220) };
+    state.ref = state.mode === 0 ? TRIADS[0] : DYADS[4];
+    document.querySelectorAll('#mode button').forEach((other) => other.classList.toggle('on', other === button));
+    applyMode();
+    applyRef();
+  };
+for (const button of document.querySelectorAll('#range button'))
+  button.onclick = () => {
+    state.range = +button.dataset.range;
+    document.querySelectorAll('#range button').forEach((other) => other.classList.toggle('on', other === button));
+    applyMode();
+  };
+
+$('play').onclick = () => play(false);
+
+// single notes at the root: the instrument, or the editor's picked partial alone
+function playSingle(kind) {
+  const frequency = state.f0;
+  if (kind === 'note') return synthPluck(synth, [frequency]);
+  const k = editor.selected + 1;
+  synthPluck(synth, [frequency], 0, [{ r: partialRatio(k, editor.inst), a: 1, ph: editor.inst.phase[k - 1] }]);
+}
+$('play-note').onclick = () => playSingle('note');
+$('play-partial').onclick = () => playSingle('partial');
+$('arp').onclick = () => play(true);
+$('drone').onclick = () => toggleDrone();
+
+// ---------------------------------------------------------------- mode / axes
+const LOG55 = Math.log2(55);
+function applyMode() {
+  const params = renderer.params;
+  const range = state.range;
+  params.mode = state.mode;
+  params.f0 = state.f0;
+  const justCents = JUST.filter((justInterval) => justInterval.cents <= range + 1).map((justInterval) => justInterval.cents);
+  if (state.mode === 0) {
+    params.xRange = [0, range];
+    params.yRange = [0, range];
+    params.gridStep = [100, 100];
+    params.gridOff = [0, 0];
+    params.jiX = justCents;
+    params.jiY = justCents;
+  } else {
+    params.xRange = [0, range];
+    params.yRange = [LOG55, LOG55 + 5];
+    params.gridStep = [100, 1];
+    params.gridOff = [0, LOG55];
+    params.jiX = justCents;
+    params.jiY = [];
+  }
+  $('t-rows').parentElement.hidden = state.mode !== 1;
+  rendererInvalidate(renderer);
+  rebuildTicks();
+  buildChords();
+  setPin(state.pin);
+  settlerMark(curveSettler);
+}
+
+function uvOf(point) {
+  if (!point) return null;
+  const params = renderer.params;
+  const u = (point.x - params.xRange[0]) / (params.xRange[1] - params.xRange[0]);
+  const v = (point.y - params.yRange[0]) / (params.yRange[1] - params.yRange[0]);
+  if (u < -1e-6 || u > 1 + 1e-6 || v < -1e-6 || v > 1 + 1e-6) return null;
+  return { u, v };
+}
+function pointAt(uv) {
+  const [x, y] = rendererAxisAt(renderer.params, uv.u, uv.v);
+  return { x, y };
+}
+
+// ---------------------------------------------------------------- labels
+let ticks = [];
+function makeLabel(text, className = '') {
+  const label = document.createElement('div');
+  label.className = 'lbl ' + className;
+  label.textContent = text;
+  labelsRoot.appendChild(label);
+  return label;
+}
+
+function rebuildTicks() {
+  ticks.forEach((tick) => tick.element.remove());
+  ticks = [];
+  rendererRequestDraw(renderer);
+  const range = state.range;
+  const step = range > 1200 ? 200 : 100;
+  for (let cents = 0; cents <= range + 1; cents += step) ticks.push({ element: makeLabel(String(cents)), axis: 'x', fraction: cents / range });
+  if (state.mode === 0) {
+    for (let cents = 0; cents <= range + 1; cents += step) ticks.push({ element: makeLabel(String(cents)), axis: 'y', fraction: cents / range });
+    ticks.push({ element: makeLabel('lower interval (¢)', 'title'), axis: 'x', fraction: 0.5, title: true });
+    ticks.push({ element: makeLabel('upper interval (¢)', 'title'), axis: 'y', fraction: 0.5, title: true });
+  } else {
+    for (let octave = 0; octave <= 5; octave++) ticks.push({ element: makeLabel(`${55 * 2 ** octave} Hz`), axis: 'y', fraction: octave / 5 });
+    ticks.push({ element: makeLabel('interval (¢)', 'title'), axis: 'x', fraction: 0.5, title: true });
+    ticks.push({ element: makeLabel('lower note', 'title'), axis: 'y', fraction: 0.5, title: true });
+  }
+}
+
+function place(label, world) {
+  const screen = rendererProject(renderer, world);
+  if (!screen || screen.x < -40 || screen.y < -20 || screen.x > canvas.clientWidth + 40 || screen.y > canvas.clientHeight + 20) {
+    label.style.display = 'none';
+    return;
+  }
+  label.style.display = '';
+  label.style.left = `${screen.x}px`;
+  label.style.top = `${screen.y}px`;
+}
+
+function placeLabels() {
+  const eye = renderer.view.eye;
+  const sideZ = eye[2] >= 0 ? 1 : -1;
+  const sideX = eye[0] >= 0 ? 1 : -1;
+  for (const tick of ticks) {
+    const offset = tick.title ? 1.26 : 1.1;
+    const position = tick.axis === 'x' ? [tick.fraction * 2 - 1, 0, sideZ * offset] : [sideX * offset, 0, 1 - 2 * tick.fraction];
+    place(tick.element, position);
+  }
+  // minima are sorted deepest first; hide any label that would overlap one already placed
+  const boxes = [];
+  for (const minimum of minima) {
+    const position = rendererWorldAt(renderer, minimum.u, minimum.v, 0.01);
+    place(minimum.element, [position[0], position[1] + 0.05, position[2]]);
+    if (minimum.element.style.display === 'none') continue;
+    const x = parseFloat(minimum.element.style.left), y = parseFloat(minimum.element.style.top);
+    const halfWidth = (minimum.width ??= minimum.element.offsetWidth) / 2 + 2;
+    const overlaps = boxes.some((box) => Math.abs(box.x - x) < box.halfWidth + halfWidth && Math.abs(box.y - y) < 20);
+    minimum.element.style.visibility = overlaps ? 'hidden' : '';
+    if (!overlaps) boxes.push({ x, y, halfWidth });
+  }
+}
+
+// ---------------------------------------------------------------- minima
+let minima = [];
+renderer.onComputed = () => settlerMark(minimaSettler);
+
+function rebuildMinima() {
+  minima.forEach((minimum) => minimum.element.remove());
+  minima = [];
+  rendererRequestDraw(renderer); // the new labels are placed, and their dots drawn, on the next frame
+  if (state.mode !== 0 || !state.showMinima || !renderer.data) return;
+  const resolution = renderer.resolution, field = renderer.data, max = renderer.maxValue;
+  const radius = Math.max(3, Math.round(resolution / 36));
+  const found = [];
+  for (let j = 1; j < resolution; j++)
+    for (let i = 1; i < resolution; i++) {
+      const [x, y] = rendererAxisAt(renderer.params, i / (resolution - 1), j / (resolution - 1));
+      if (x < 40 || y < 40) continue;
+      const value = field[j * resolution + i];
+      let isMinimum = true, peak = value;
+      for (let rowOffset = -radius; rowOffset <= radius && isMinimum; rowOffset++) {
+        const row = j + rowOffset;
+        if (row < 0 || row >= resolution) continue;
+        for (let columnOffset = -radius; columnOffset <= radius; columnOffset++) {
+          const column = i + columnOffset;
+          if (column < 0 || column >= resolution) continue;
+          const neighbour = field[row * resolution + column];
+          if (neighbour < value || (neighbour === value && (rowOffset < 0 || (rowOffset === 0 && columnOffset < 0)))) {
+            isMinimum = false;
+            break;
+          }
+          if (neighbour > peak) peak = neighbour;
+        }
+      }
+      if (!isMinimum || (peak - value) / max < 0.015) continue;
+      found.push({ u: i / (resolution - 1), v: j / (resolution - 1), x, y, roughness: value });
+    }
+  found.sort((a, b) => a.roughness - b.roughness);
+  for (const minimum of found.slice(0, 18)) {
+    const middleRatio = Math.pow(2, minimum.x / 1200), topRatio = Math.pow(2, (minimum.x + minimum.y) / 1200);
+    const chord = approxChord([middleRatio, topRatio], 12, 14);
+    minimum.label = chord ? chord.join(':') : `${Math.round(minimum.x)}+${Math.round(minimum.y)}¢`;
+    minimum.element = makeLabel(minimum.label, 'min');
+    minimum.element.dataset.tip = `${Math.round(minimum.x)}¢ + ${Math.round(minimum.y)}¢ — click to play`;
+    minimum.element.onclick = () => {
+      state.ref = null;
+      setPin({ x: minimum.x, y: minimum.y });
+      play(false);
+    };
+    minima.push(minimum);
+  }
+}
+
+// ---------------------------------------------------------------- interaction
+let down = null;
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  canvas.setPointerCapture(event.pointerId);
+  down = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
+});
+canvas.addEventListener('pointermove', (event) => {
+  if (down) {
+    if (!down.moved && Math.hypot(event.clientX - down.x, event.clientY - down.y) > 4) {
+      down.moved = true;
+      canvas.classList.add('dragging');
+      state.hover = null;
+    }
+    if (down.moved) rendererOrbit(renderer, event.clientX - down.lastX, event.clientY - down.lastY);
+    down.lastX = event.clientX;
+    down.lastY = event.clientY;
+    return;
+  }
+  const hit = rendererPick(renderer, event.clientX, event.clientY);
+  state.hover = hit ? pointAt(hit) : null;
+});
+canvas.addEventListener('pointerup', (event) => {
+  if (down && !down.moved) {
+    const hit = rendererPick(renderer, event.clientX, event.clientY);
+    if (hit) {
+      state.ref = null;
+      setPin(pointAt(hit));
+      state.hover = state.pin;
+      play(false);
+    }
+  }
+  down = null;
+  canvas.classList.remove('dragging');
+});
+canvas.addEventListener('pointerleave', () => {
+  if (!down) state.hover = null;
+});
+canvas.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  rendererZoom(renderer, Math.exp(event.deltaY * 0.0012));
+}, { passive: false });
+
+// Zoom slider and buttons in the landscape's corner (touch screens have no scroll wheel). The
+// slider runs 0 (farthest) … 100 (nearest); the loop keeps it in step with scrolling and R.
+const zoomSlider = $('zoom-slider');
+const ZOOM_STEP = 1.25; // camera distance factor per button press
+zoomSlider.addEventListener('input', () => rendererSetZoomLevel(renderer, zoomSlider.value / 100));
+$('zoom-in').onclick = () => rendererZoom(renderer, 1 / ZOOM_STEP);
+$('zoom-out').onclick = () => rendererZoom(renderer, ZOOM_STEP);
+// The control hangs below the top-right buttons, whose rows wrap with the width.
+const hudRow = document.querySelector('#topbar .hud-row');
+new ResizeObserver(() => {
+  const bottom = hudRow.getBoundingClientRect().bottom - $('stage').getBoundingClientRect().top;
+  $('zoom').style.setProperty('--hud-bottom', `${Math.round(bottom)}px`);
+}).observe($('topbar'));
+
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] };
+window.addEventListener('keydown', (event) => {
+  const target = event.target;
+  if (target.tagName === 'TEXTAREA' || (target.tagName === 'INPUT' && (target.type === 'text' || target.type === 'number'))) return;
+  if (event.metaKey || event.ctrlKey) return;
+  if (document.querySelector('dialog[open]')) return; // shortcuts sleep while a dialog is up
+  if (ARROWS[event.key]) {
+    if (target.tagName === 'INPUT' && target.type === 'range') return; // let sliders use arrows
+    event.preventDefault();
+    const step = event.shiftKey ? 10 : event.altKey ? 0.1 : 1; // cents
+    const [directionX, directionY] = ARROWS[event.key];
+    const pin = state.pin;
+    setPin({ x: pin.x + directionX * step, y: pin.y + directionY * (state.mode === 0 ? step : step / 1200) });
+    state.hover = null;
+    return;
+  }
+  const key = event.key.toLowerCase();
+  if (key === ' ' || key === 'enter' || key === 'a' || key === 'r' || key === 'n' || key === 'p') {
+    event.preventDefault();
+    if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
+  }
+  if (key === ' ') toggleDrone();
+  else if (key === 'enter') play(false);
+  else if (key === 'a') play(true);
+  else if (key === 'r') rendererResetCamera(renderer);
+  else if (key === 'n') playSingle('note');
+  else if (key === 'p') playSingle('partial');
+});
+
+// ---------------------------------------------------------------- sound
+const focus = () => state.hover || state.pin;
+const frequenciesOf = (point) => rendererFrequencies(renderer.params, point.x, point.y);
+
+function play(arpeggio) {
+  const point = focus();
+  if (!point) return;
+  synthPluck(synth, frequenciesOf(point), arpeggio ? 0.3 : 0);
+}
+function toggleDrone() {
+  state.drone = !state.drone;
+  $('drone').classList.toggle('on', state.drone);
+  $('drone').setAttribute('aria-pressed', state.drone);
+  if (state.drone) synthStartDrone(synth, frequenciesOf(focus()));
+  else synthStopDrone(synth);
+}
+
+// ---------------------------------------------------------------- readout
+function ratioCell(cents) {
+  const ratio = approxRatio(Math.pow(2, cents / 1200), 16, 10);
+  return ratio ? `<td class="ji">${ratio.p}/${ratio.q} ${fmtCents(ratio.error)}</td>` : '<td>—</td>';
+}
+let lastReadout = '';
+// Per-frame DOM writes only when the text changes: even an identical write invalidates
+// layout, and the next size read in the frame then pays for a full layout.
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+function setValue(input, value) {
+  if (input.value !== value) input.value = value;
+}
+
+function updateReadout() {
+  const point = focus();
+  setText($('readout-title'), state.hover ? 'Cursor' : 'Pinned');
+  if (!point || !timbre) return;
+  const frequencies = frequenciesOf(point);
+  const uv = uvOf(point);
+  const roughness = uv ? rendererValueAt(renderer, uv.u, uv.v) : chordDissonance(frequencies, timbre) / renderer.maxValue;
+  const rows = state.mode === 0 ? [['lower', point.x], ['upper', point.y], ['outer', point.x + point.y]] : [['interval', point.x]];
+  let chord;
+  if (state.mode === 0) {
+    const ratios = approxChord([Math.pow(2, point.x / 1200), Math.pow(2, (point.x + point.y) / 1200)], 12, 10);
+    chord = ratios ? ratios.join(' : ') : null;
+  } else {
+    const ratio = approxRatio(Math.pow(2, point.x / 1200), 16, 10);
+    chord = ratio ? `${ratio.q} : ${ratio.p}` : null;
+  }
+  let html = `<div class="chord ${chord ? '' : 'none'}">${chord ?? 'no simple ratio'}</div>`;
+  html += `<div class="chord-sub">${chord ? 'nearest just chord (±10¢)' : 'none within ±10¢, denominators ≤ 12'}</div><table>`;
+  for (const [name, cents] of rows) {
+    const interval = intervalName(cents);
+    html += `<tr><td>${name}</td><td>${Math.round(cents)}¢</td>${ratioCell(cents)}<td>${interval.name} ${fmtCents(interval.offset)}</td></tr>`;
+  }
+  html += '</table><div class="notes">';
+  html += frequencies.map((frequency) => { const note = noteName(frequency); return `<b>${note.name}</b>${note.offset ? ' ' + fmtCents(note.offset) : ''} <span>${frequency.toFixed(1)} Hz</span>`; }).join('<br>');
+  html += `</div><div class="meter"><div class="bar"><i style="width:${Math.min(100, roughness * 100).toFixed(1)}%"></i></div><span>roughness ${roughness.toFixed(3)}</span></div>`;
+  if (html !== lastReadout) {
+    $('readout').innerHTML = html;
+    lastReadout = html;
+  }
+
+  const markers =
+    state.mode === 0
+      ? [
+          { cents: point.x, color: '#ffffff', label: 'L' },
+          { cents: point.y, color: 'rgba(255,255,255,0.6)', label: 'U', dash: true },
+          { cents: point.x + point.y, color: '#ffd16b', label: 'O' },
+        ]
+      : [{ cents: point.x, color: '#ffffff', label: '' }];
+  const key = markers.map((marker) => marker.cents.toFixed(1)).join();
+  if (key !== curveMarkerKey) {
+    curveMarkerKey = key;
+    dyadCurveSetMarkers(curve, markers);
+  }
+  if (state.drone || padDrone) synthRetuneDrone(synth, frequencies);
+}
+
+// ---------------------------------------------------------------- chord tuner
+function clampPin(point) {
+  const params = renderer.params;
+  return {
+    x: Math.min(params.xRange[1], Math.max(params.xRange[0], point.x)),
+    y: Math.min(params.yRange[1], Math.max(params.yRange[0], point.y)),
+  };
+}
+function setPin(point) {
+  state.pin = clampPin(point);
+}
+
+const chordList = () => (state.mode === 0 ? TRIADS : DYADS);
+function buildChords() {
+  const box = $('chords');
+  box.innerHTML = '';
+  for (const chord of chordList()) {
+    const button = document.createElement('button');
+    button.innerHTML = `${chord.name} <small>${chord.label}</small>`;
+    button.dataset.tip = `${chord.name} (${chord.label}): ${chord.about}. Pins it in the selected tuning and plays it.`;
+    button.onclick = () => {
+      state.ref = chord;
+      applyRef();
+      play(false);
+    };
+    chord.btn = button;
+    box.appendChild(button);
+  }
+  const isTriad = state.mode === 0;
+  $('tx-label').textContent = isTriad ? 'Lower' : 'Interval';
+  $('ty-label').textContent = isTriad ? 'Upper' : 'Root';
+  $('ty-unit').textContent = isTriad ? '¢' : 'Hz';
+  $('tune-y').parentElement.dataset.tip = isTriad
+    ? 'Upper interval in cents (middle → top note). Type a value or use ↑/↓.'
+    : 'Frequency of the lower note in Hz. ↑/↓ move it by 1¢.';
+  $('tune-x').parentElement.dataset.tip = isTriad
+    ? 'Lower interval in cents (root → middle note). Type a value or use ←/→.'
+    : 'Interval in cents. Type a value or use ←/→.';
+  $('pad-x-label').textContent = isTriad ? 'lower →' : 'interval →';
+  $('pad-y-label').textContent = isTriad ? '↑ upper' : '↑ root';
+}
+
+// Pin the reference chord in the chosen tuning and centre the pad between its just and 12-TET forms.
+function applyRef() {
+  const chord = state.ref;
+  if (!chord) return;
+  const intervals = state.tuning === 'just' ? chord.just : chord.et;
+  if (state.mode === 0) {
+    setPin({ x: intervals[0], y: intervals[1] });
+    tunerPadRecenter(pad, { x: (chord.just[0] + chord.et[0]) / 2, y: (chord.just[1] + chord.et[1]) / 2 });
+  } else {
+    setPin({ x: intervals[0], y: state.pin.y });
+    tunerPadRecenter(pad, { x: (chord.just[0] + chord.et[0]) / 2, y: state.pin.y });
+  }
+  state.hover = null;
+}
+
+const pad = createTunerPad($('pad'), {
+  region: (xRange, yRange, size) => rendererComputeRegion(renderer, xRange, yRange, size),
+  sample: (x, y) => chordDissonance(rendererFrequencies(renderer.params, x, y), timbre),
+  onDrag: (x, y) => {
+    setPin({ x, y });
+    state.hover = null;
+  },
+  onGrab: () => {
+    if (!state.drone) {
+      padDrone = true;
+      synthStartDrone(synth, frequenciesOf(state.pin));
+    }
+  },
+  onRelease: () => {
+    if (padDrone) {
+      padDrone = false;
+      if (!state.drone) synthStopDrone(synth);
+    }
+  },
+  onZoom: () => showSpan(),
+});
+
+// On touch screens these take drags only after a tap, so swipes over them scroll the panel.
+createTouchGuard(['amp-canvas', 'phase-canvas', 'spec-canvas', 'pad'].map($));
+
+// Light the preset button matching the zoom (none while scroll-zoomed in between).
+function showSpan() {
+  for (const button of document.querySelectorAll('#span button')) button.classList.toggle('on', Math.abs(+button.dataset.span - pad.span) < 0.05);
+  const span = pad.span;
+  $('pad-range').textContent = `±${span < 10 ? span.toFixed(1) : Math.round(span)}¢`;
+}
+showSpan();
+
+for (const button of document.querySelectorAll('#tuning button'))
+  button.onclick = () => {
+    state.tuning = button.dataset.t;
+    document.querySelectorAll('#tuning button').forEach((other) => other.classList.toggle('on', other === button));
+    if (state.ref) {
+      applyRef();
+      play(false);
+    }
+  };
+for (const button of document.querySelectorAll('#span button'))
+  button.onclick = () => {
+    tunerPadSetSpan(pad, +button.dataset.span);
+    showSpan();
+  };
+
+$('tune-x').addEventListener('input', (event) => {
+  const value = parseFloat(event.target.value);
+  if (isFinite(value)) setPin({ x: value, y: state.pin.y });
+});
+$('tune-y').addEventListener('input', (event) => {
+  const value = parseFloat(event.target.value);
+  if (!isFinite(value)) return;
+  setPin({ x: state.pin.x, y: state.mode === 0 ? value : Math.log2(Math.max(1, value)) });
+});
+
+const signed = (offset) => (Math.abs(offset) < 0.05 ? '±' : offset > 0 ? '+' : '−') + Math.abs(offset).toFixed(1) + '¢';
+let lastDelta = '';
+function updateTuner() {
+  const pin = state.pin;
+  tunerPadFollowPin(pad, pin, state.mode);
+  tunerPadUpdate(pad, state.mode, `${timbreVersion}|${state.f0}`);
+  tunerPadDraw(pad, pin, state.ref);
+
+  const inputX = $('tune-x'), inputY = $('tune-y');
+  if (document.activeElement !== inputX) setValue(inputX, pin.x.toFixed(1));
+  if (document.activeElement !== inputY) setValue(inputY, state.mode === 0 ? pin.y.toFixed(1) : Math.pow(2, pin.y).toFixed(1));
+
+  for (const chord of chordList()) chord.btn?.classList.toggle('on', chord === state.ref);
+
+  let html = '';
+  const reference = state.ref;
+  if (reference) {
+    const columns = state.mode === 0 ? ['lower', 'upper', 'outer'] : ['interval'];
+    const offsetsFrom = (target) => (state.mode === 0 ? [pin.x - target[0], pin.y - target[1], pin.x + pin.y - target[0] - target[1]] : [pin.x - target[0]]);
+    html = `<table><tr><td>offset from</td>${columns.map((column) => `<td>${column}</td>`).join('')}</tr>`;
+    html += `<tr><td class="ji">just ${reference.label}</td>${offsetsFrom(reference.just).map((offset) => `<td>${signed(offset)}</td>`).join('')}</tr>`;
+    html += `<tr><td>12-TET</td>${offsetsFrom(reference.et).map((offset) => `<td>${signed(offset)}</td>`).join('')}</tr></table>`;
+  } else {
+    html = '<div class="note">Pick a chord above to compare against its just and 12-TET forms.</div>';
+  }
+  if (html !== lastDelta) {
+    $('tune-delta').innerHTML = html;
+    lastDelta = html;
+  }
+}
+
+// ---------------------------------------------------------------- loop
+applyMode();
+applyRef();
+let stageWasHidden = false;
+function loop() {
+  requestAnimationFrame(loop); // first, so one failing frame can't freeze everything
+  // the GPU computes the dyad curve in well under a frame, so it needn't wait for a drag to settle
+  if (timbre && settlerTake(curveSettler, renderer.gpuCompute))
+    dyadCurveUpdate(curve, timbre, state.f0, state.range, rendererComputeDyad(renderer, state.f0, state.range, DYAD_SAMPLES));
+  // the readout and tuner read the field even while the landscape is hidden
+  if (renderer.dirty && renderer.timbre) rendererComputeField(renderer);
+  if (settlerTake(minimaSettler)) rebuildMinima();
+  // while a drag's slow work waits, dim what it would change
+  $('curve').classList.toggle('stale', settlerPending(curveSettler));
+  labelsRoot.classList.toggle('stale', settlerPending(minimaSettler));
+
+  renderer.cursor = uvOf(state.hover);
+  renderer.pin = uvOf(state.pin);
+  const stageHidden = canvas.clientWidth === 0; // hidden beside the panels, or on another tab
+  if (!stageHidden) {
+    if (stageWasHidden) rendererRequestDraw(renderer);
+    // the number as the slider itself writes it ("50", not "50.0"), so unchanged means no write
+    setValue(zoomSlider, String(+(rendererZoomLevel(renderer) * 100).toFixed(1)));
+    // gold dots on the valleys; none while the labels wait to be rebuilt
+    renderer.points = settlerPending(minimaSettler) ? [] : minima.map((minimum) => rendererWorldAt(renderer, minimum.u, minimum.v, 0.01));
+    if (rendererDrawFrame(renderer)) placeLabels(); // labels move only when the view does
+  }
+  stageWasHidden = stageHidden;
+  updateReadout();
+  updateTuner();
+  envelopeViewUpdate(envelope, timbre, state.f0, timbreVersion);
+}
+requestAnimationFrame(loop);
