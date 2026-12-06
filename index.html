@@ -99,7 +99,7 @@
 
         <section id="sec-sound">
           <h2>Sound</h2>
-          <canvas id="env-canvas" class="editor" data-tip="Envelope of one played note with the current instrument and settings: levels in dB, so steady decays are straight lines. The white outline is the overall level, coloured lines are the strongest partials (mint = low, amber = high). Damping makes high partials fade faster; the dotted line is the volume level. A playhead runs across when a note plays."></canvas>
+          <canvas id="env-canvas" class="editor" data-tip="Envelope of one played note with the current instrument and settings: levels in dB, so steady decays are straight lines. The white outline is the overall level, coloured lines are the strongest partials (mint = low, amber = high). Damping makes high partials fade faster; the dotted line is the volume level. A playhead runs across when a note plays, and waits at the peak while one is held."></canvas>
           <label class="ctl" data-tip="Fade-in time of each played note."><span>Attack</span><input id="attack" type="range" min="0.002" max="0.6" step="0.001" /><output id="attack-out"></output></label>
           <label class="ctl" data-tip="Time for the fundamental to fade by about 60 dB."><span>Decay</span><input id="decay" type="range" min="0.3" max="10" step="0.1" /><output id="decay-out"></output></label>
           <label class="ctl" data-tip="How much faster higher partials die away than the fundamental (0 = all decay together)."><span>Damping</span><input id="damping" type="range" min="0" max="2" step="0.05" /><output id="damping-out"></output></label>
@@ -107,7 +107,7 @@
         </section>
       </div>
       <div class="panel-foot row-buttons">
-        <button id="play-note" data-tip="Play one note of the current instrument at the root pitch, with the Sound envelope (N).">Play note <kbd>N</kbd></button>
+        <button id="play-note" data-tip="Play one note of the current instrument at the root pitch. Hold the button (or N) to sustain it; it fades with the Sound decay when you let go.">Play note <kbd>N</kbd></button>
       </div>
     </section>
 
@@ -201,7 +201,7 @@
         </section>
       </div>
       <div class="panel-foot row-buttons">
-        <button id="play" data-tip="Play the chord under the cursor, or the pinned chord (Enter).">Play <kbd>↵</kbd></button>
+        <button id="play" data-tip="Play the chord under the cursor, or the pinned chord. Hold the button (or Enter) to sustain it; it fades with the Sound decay when you let go.">Play <kbd>↵</kbd></button>
         <button id="arp" data-tip="Play the notes one after another, low to high (A).">Arpeggio <kbd>A</kbd></button>
         <button id="drone" aria-pressed="false" data-tip="Sustain the chord and follow the cursor or pin, so you can hear beating change as you move (Space).">Drone <kbd>␣</kbd></button>
       </div>
@@ -218,7 +218,10 @@
     <p class="formula">d = min(a₁,a₂)·(e<sup>−3.51·s·Δf</sup> − e<sup>−5.75·s·Δf</sup>)<br />s = 0.24 / (0.0207·f<sub>min</sub> + 18.96)</p>
     <p>A chord's dissonance is the sum over every pair of partials from different notes. Valleys are where partials line up or sit far apart, so they change with the timbre. With harmonic partials the valleys fall on simple ratios. Stretch or detune the partials and the valleys move with them.</p>
     <p>The landscape is evaluated per texel in a fragment shader, then used as a heightfield.</p>
-    <p class="about-foot">Press <kbd>?</kbd> for help mode: click anything to see what it does.</p>
+    <div class="about-foot">
+      <p>Press <kbd>?</kbd> for help mode: click anything to see what it does.</p>
+      <p><a href="https://github.com/calculuswhiz/dissonance" target="_blank" rel="noopener">Source on GitHub</a> · GPL-3.0</p>
+    </div>
   </dialog>
   <script type="module" src="src/tips.js"></script>
   <script type="module" src="src/nav.js"></script>

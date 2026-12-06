@@ -3,8 +3,8 @@
 //
 // - synthPartials / synthDecayTau: pure helpers (noiseImpulse is private)
 // - createSynth: the synth's state (audio graph, current timbre, any drone)
-// - synthSetVolume / synthSetTimbre / synthPluck / synthStartDrone / synthRetuneDrone /
-//   synthStopDrone: act on a synth
+// - synthWake / synthRenew / synthSetVolume / synthSetTimbre / synthNoteOn / synthNoteOff /
+//   synthPluck / synthStartDrone / synthRetuneDrone / synthStopDrone: act on a synth
 
 // timbre { ratios, amps, phases?, count } → [{ r, a, ph }] and the amplitude sum (for levels)
 export function synthPartials(timbre) {
@@ -33,27 +33,52 @@ function noiseImpulse(context, seconds) {
 }
 
 // The synth's state. `params` (attack, decay, damping, volume) is read and written by the
-// app's sliders; `onPluck(count, stagger)` may be set to hear about played notes.
+// app's sliders; `onNote(note)` may be set to hear about played notes (see synthNoteOn).
 // The audio graph is made on the first note (browsers need a gesture first).
 export function createSynth() {
   return {
     params: { attack: 0.006, decay: 3.0, damping: 0.6, volume: 0.7 },
-    onPluck: null,
+    onNote: null,
     context: null, // AudioContext
     output: null,
     bus: null,
     timbre: null,
     drone: null, // { gain, voices: [[{ oscillator, gain, ratio, amp }]], frequencies }
-    waves: new Map(), // phase -> PeriodicWave
+    waves: new Map(), // phase -> PeriodicWave (belongs to the context)
+    renew: false, // remake the audio graph at the next wake (see synthRenew)
   };
 }
 
-// Make the audio graph on first use, or wake it if the browser suspended it.
+// Bring the audio back if the browser stopped it. iOS Safari leaves the context 'suspended' or
+// 'interrupted' after a screen lock, a call or a long idle, and only resumes it inside a user
+// gesture, so call this from gestures. Does nothing before the first note has made the graph.
+export function synthWake(synth) {
+  if (!synth.context) return;
+  if (synth.renew || synth.context.state === 'closed') return rebuild(synth);
+  if (synth.context.state !== 'running') synth.context.resume().catch(() => {});
+}
+
+// Remake the audio graph at the next wake. For when the page has been away a long time:
+// iOS can come back with a context that says it's running but makes no sound.
+export function synthRenew(synth) {
+  if (synth.context) synth.renew = true;
+}
+
+// Swap in a fresh context, carrying a sounding drone across.
+function rebuild(synth) {
+  const droneFrequencies = synth.drone?.frequencies;
+  const old = synth.context;
+  synth.context = synth.output = synth.bus = synth.drone = null;
+  synth.waves.clear();
+  synth.renew = false;
+  old.close().catch(() => {});
+  wake(synth);
+  if (droneFrequencies) synthStartDrone(synth, droneFrequencies);
+}
+
+// Make the audio graph on first use, or bring it back.
 function wake(synth) {
-  if (synth.context) {
-    if (synth.context.state === 'suspended') synth.context.resume();
-    return;
-  }
+  if (synth.context) return synthWake(synth);
   const context = (synth.context = new AudioContext());
   const output = (synth.output = context.createGain());
   output.gain.value = synth.params.volume;
@@ -119,9 +144,13 @@ export function synthSetTimbre(synth, timbre) {
   );
 }
 
-// `only`: play these partials ({r, a, ph}) instead of the instrument's, e.g. one partial alone
-export function synthPluck(synth, frequencies, stagger = 0, only = null) {
-  if (!synth.timbre) return;
+// Start notes that hold at full level after the attack until synthNoteOff, then fall away
+// with the Sound decay. stagger: seconds between successive notes' starts. only: play these
+// partials ({r, a, ph}) instead of the instrument's, e.g. one partial alone.
+// Returns the note: { context, voices, starts (performance.now() ms of each note's start),
+// releasedAt (performance.now() ms, null while held) }, or null with no timbre yet.
+export function synthNoteOn(synth, frequencies, stagger = 0, only = null) {
+  if (!synth.timbre) return null;
   wake(synth);
   const { context, bus } = synth;
   const nyquist = context.sampleRate * 0.45;
@@ -129,30 +158,53 @@ export function synthPluck(synth, frequencies, stagger = 0, only = null) {
   const { attack } = synth.params;
   const level = 0.42 / Math.pow(frequencies.length, 0.6) / sum;
   const startTime = context.currentTime + 0.015;
-  synth.onPluck?.(frequencies.length, stagger);
+  const startedAt = performance.now() + 15;
+  const note = { context, voices: [], starts: frequencies.map((_, noteIndex) => startedAt + noteIndex * stagger * 1000), releasedAt: null };
   frequencies.forEach((frequency, noteIndex) => {
     const noteStart = startTime + noteIndex * stagger;
-    const voice = context.createGain();
-    voice.gain.value = level;
-    voice.connect(bus);
-    let end = noteStart;
+    const output = context.createGain();
+    output.gain.value = level;
+    output.connect(bus);
+    const partials = [];
     for (const { r: ratio, a: amp, ph: phase } of list) {
       const partialFrequency = frequency * ratio;
       if (partialFrequency > nyquist || partialFrequency < 15) continue;
-      const tau = synthDecayTau(synth.params, ratio);
       const oscillator = makeOscillator(synth, partialFrequency, phase);
       const gain = context.createGain();
       gain.gain.setValueAtTime(0, noteStart);
       gain.gain.linearRampToValueAtTime(amp, noteStart + attack);
-      gain.gain.setTargetAtTime(0, noteStart + attack, tau);
-      oscillator.connect(gain).connect(voice);
+      oscillator.connect(gain).connect(output);
       oscillator.start(noteStart);
-      const stop = noteStart + attack + tau * 7 + 0.05;
+      partials.push({ oscillator, gain, tau: synthDecayTau(synth.params, ratio) });
+    }
+    note.voices.push({ output, peak: noteStart + attack, partials });
+  });
+  synth.onNote?.(note);
+  return note;
+}
+
+// Let a held note fall away with the Sound decay (from its peak, if the attack isn't over).
+export function synthNoteOff(synth, note) {
+  if (!note || note.releasedAt !== null) return;
+  note.releasedAt = performance.now();
+  if (note.context.state === 'closed') return; // its context was replaced; nothing left to fade
+  const now = note.context.currentTime;
+  for (const { output, peak, partials } of note.voices) {
+    const releaseTime = Math.max(now, peak);
+    let end = releaseTime;
+    for (const { oscillator, gain, tau } of partials) {
+      gain.gain.setTargetAtTime(0, releaseTime, tau);
+      const stop = releaseTime + tau * 7 + 0.05;
       oscillator.stop(stop);
       end = Math.max(end, stop);
     }
-    setTimeout(() => voice.disconnect(), (end - context.currentTime + 0.5) * 1000);
-  });
+    setTimeout(() => output.disconnect(), (end - now + 0.5) * 1000);
+  }
+}
+
+// A note released as soon as its attack ends: the instrument struck once.
+export function synthPluck(synth, frequencies, stagger = 0, only = null) {
+  synthNoteOff(synth, synthNoteOn(synth, frequencies, stagger, only));
 }
 
 export function synthStartDrone(synth, frequencies) {

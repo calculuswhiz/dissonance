@@ -4,7 +4,7 @@ import {
   rendererPick, rendererRequestDraw, rendererDrawFrame, rendererFrequencies, rendererAxisAt,
 } from './renderer.js';
 import {
-  createSynth, synthSetVolume, synthSetTimbre, synthPluck, synthStartDrone, synthRetuneDrone, synthStopDrone,
+  createSynth, synthWake, synthRenew, synthSetVolume, synthSetTimbre, synthNoteOn, synthNoteOff, synthPluck, synthStartDrone, synthRetuneDrone, synthStopDrone,
 } from './audio.js';
 import { createInstrumentEditor, instrumentEditorSetF0 } from './instrument.js';
 import { createDyadCurve, dyadCurveUpdate, dyadCurveSetMarkers, DYAD_SAMPLES } from './curve.js';
@@ -30,6 +30,16 @@ try {
   throw error;
 }
 const synth = createSynth();
+// Browsers (iOS Safari especially) stop the audio after a screen lock, a call or a long idle, and
+// only let it restart inside a gesture: so every press tries, before anything plays. After a long
+// absence the audio is remade outright, since iOS may report it running yet play nothing.
+const AWAY_RENEW_MS = 10_000;
+for (const type of ['pointerdown', 'touchend', 'keydown']) window.addEventListener(type, () => synthWake(synth), { capture: true, passive: true });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now(); // wall clock: timers may sleep while away
+  else if (Date.now() - hiddenAt > AWAY_RENEW_MS) synthRenew(synth);
+});
 const envelope = createEnvelopeView($('env-canvas'), synth);
 
 const state = {
@@ -165,17 +175,12 @@ for (const button of document.querySelectorAll('#range button'))
     applyMode();
   };
 
-$('play').onclick = () => play(false);
-
-// single notes at the root: the instrument, or the editor's picked partial alone
-function playSingle(kind) {
-  const frequency = state.f0;
-  if (kind === 'note') return synthPluck(synth, [frequency]);
+// the editor's picked partial alone, at the root
+function playPartial() {
   const k = editor.selected + 1;
-  synthPluck(synth, [frequency], 0, [{ r: partialRatio(k, editor.inst), a: 1, ph: editor.inst.phase[k - 1] }]);
+  synthPluck(synth, [state.f0], 0, [{ r: partialRatio(k, editor.inst), a: 1, ph: editor.inst.phase[k - 1] }]);
 }
-$('play-note').onclick = () => playSingle('note');
-$('play-partial').onclick = () => playSingle('partial');
+$('play-partial').onclick = () => playPartial();
 $('arp').onclick = () => play(true);
 $('drone').onclick = () => toggleDrone();
 
@@ -414,13 +419,14 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
   }
-  if (key === ' ') toggleDrone();
-  else if (key === 'enter') play(false);
+  if (HELD_KEYS[key]) {
+    if (!event.repeat) holdStart(`key ${key}`, HELD_KEYS[key]());
+  } else if (key === ' ') toggleDrone();
   else if (key === 'a') play(true);
   else if (key === 'r') rendererResetCamera(renderer);
-  else if (key === 'n') playSingle('note');
-  else if (key === 'p') playSingle('partial');
+  else if (key === 'p') playPartial();
 });
+window.addEventListener('keyup', (event) => holdEnd(`key ${event.key.toLowerCase()}`));
 
 // ---------------------------------------------------------------- sound
 const focus = () => state.hover || state.pin;
@@ -431,6 +437,41 @@ function play(arpeggio) {
   if (!point) return;
   synthPluck(synth, frequenciesOf(point), arpeggio ? 0.3 : 0);
 }
+
+// Held notes: Play note and Play sound for as long as their button or key is held, then fall
+// away with the Sound decay. A tap is an ordinary pluck.
+const noteAtRoot = () => synthNoteOn(synth, [state.f0]);
+const chordAtFocus = () => {
+  const point = focus();
+  return point ? synthNoteOn(synth, frequenciesOf(point)) : null;
+};
+const HELD_KEYS = { n: noteAtRoot, enter: chordAtFocus };
+const heldNotes = new Map(); // what holds it ('pointer 3', 'key n') → note
+function holdStart(holder, note) {
+  holdEnd(holder);
+  if (note) heldNotes.set(holder, note);
+}
+function holdEnd(holder) {
+  synthNoteOff(synth, heldNotes.get(holder));
+  heldNotes.delete(holder);
+}
+const holdEndAll = () => [...heldNotes.keys()].forEach(holdEnd);
+window.addEventListener('blur', holdEndAll); // a key released in another window never reports
+document.addEventListener('visibilitychange', holdEndAll);
+function holdToPlay(button, start) {
+  button.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    button.setPointerCapture(event.pointerId);
+    holdStart(`pointer ${event.pointerId}`, start());
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    button.addEventListener(type, (event) => holdEnd(`pointer ${event.pointerId}`));
+  // activated without a pointer (keyboard focus, assistive tech): a pluck
+  button.addEventListener('click', (event) => event.detail === 0 && synthNoteOff(synth, start()));
+  button.addEventListener('contextmenu', (event) => event.preventDefault()); // a long press is a hold
+}
+holdToPlay($('play-note'), noteAtRoot);
+holdToPlay($('play'), chordAtFocus);
 function toggleDrone() {
   state.drone = !state.drone;
   $('drone').classList.toggle('on', state.drone);

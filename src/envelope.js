@@ -1,7 +1,7 @@
 // Envelope view for the Sound section: how loud each partial is over time for the
 // current attack / decay / damping / volume, mirroring the synth's own maths.
 //
-// - envelopeAmp / envelopeSpan: the envelope maths
+// - envelopeAmp / envelopeSpan / envelopeHeadTime: the envelope maths
 // - envelopeDraw: pure drawing of one note's envelope, with playheads
 // - createEnvelopeView: the view's state, hooked to the synth and the canvas size
 // - envelopeViewUpdate: per-frame update of a view, redrawing only when something changed
@@ -25,8 +25,17 @@ export function envelopeAmp(params, time, ratio) {
 // Seconds shown: the attack plus a little past the fundamental's −60 dB point.
 export const envelopeSpan = (params) => Math.max(0.5, params.attack + params.decay * 1.08);
 
+// Where a playhead { start, note } is on the envelope, in seconds: it rises through the attack,
+// waits at the peak while the note is held, then runs down the decay from its release.
+export function envelopeHeadTime({ attack }, { start, note }, now) {
+  const elapsed = (now - start) / 1000;
+  if (note.releasedAt === null) return Math.min(elapsed, attack);
+  return elapsed - Math.max(0, (note.releasedAt - start) / 1000 - attack);
+}
+
 // timbre: { ratios, amps, count }; params: the synth's parameters (attack, decay, damping, volume);
-// heads: start times (performance.now() ms) of notes sounding now; now: the current time.
+// heads: playheads { start (performance.now() ms), note (from synthNoteOn) } of notes sounding
+// now; now: the current time.
 export function envelopeDraw(context, { width, height }, { timbre, params, heads, now }) {
   context.clearRect(0, 0, width, height);
   const { attack, decay, volume } = params;
@@ -152,8 +161,8 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
   mark(attack + decay, `−60 dB ${decay.toFixed(1)}s`, 'right');
 
   // playheads for notes currently sounding
-  for (const start of heads) {
-    const time = (now - start) / 1000;
+  for (const head of heads) {
+    const time = envelopeHeadTime(params, head, now);
     if (time < 0 || time > duration) continue;
     const x = xOf(time);
     context.strokeStyle = 'rgba(255,255,255,0.7)';
@@ -169,13 +178,12 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
 }
 
 // The view's state: the canvas and synth it shows, the timbre last drawn, the playheads
-// (performance.now() start times) and what the last drawing depended on.
-// synth: its parameters (synth.params) are read, and synth.onPluck is hooked for the playheads.
+// ({ start, note }, one per note started) and what the last drawing depended on.
+// synth: its parameters (synth.params) are read, and synth.onNote is hooked for the playheads.
 export function createEnvelopeView(canvas, synth) {
   const view = { canvas, synth, timbre: null, heads: [], key: '', hadHeads: false };
-  synth.onPluck = (count, stagger) => {
-    const now = performance.now();
-    for (let i = 0; i < count; i++) view.heads.push(now + i * stagger * 1000);
+  synth.onNote = (note) => {
+    for (const start of note.starts) view.heads.push({ start, note });
   };
   new ResizeObserver(() => (view.key = '')).observe(canvas);
   return view;
@@ -187,7 +195,7 @@ export function envelopeViewUpdate(view, timbre, f0, version) {
   const params = view.synth.params;
   const duration = envelopeSpan(params);
   const now = performance.now();
-  view.heads = view.heads.filter((start) => (now - start) / 1000 < duration);
+  view.heads = view.heads.filter((head) => envelopeHeadTime(params, head, now) < duration);
   const key = `${version}|${f0}|${params.attack}|${params.decay}|${params.damping}|${params.volume}|${view.canvas.clientWidth}`;
   if (key === view.key && !view.heads.length && !view.hadHeads) return;
   view.hadHeads = view.heads.length > 0;

@@ -138,7 +138,12 @@ button, input, textarea { font: inherit; color: inherit; }
   h3 { margin: 18px 0 6px; color: var(--muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 600; }
   p { color: #aab2c3; font-size: 12.5px; line-height: 1.55; margin: 8px 0; }
   .about-lede { color: var(--text); font-size: 13.5px; margin-top: 6px; }
-  .about-foot { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); }
+  .about-foot {
+    margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line);
+
+    p { color: var(--muted); margin: 4px 0 0; }
+    a { color: var(--mint); text-decoration: none; &:hover { text-decoration: underline; } }
+  }
 }
 .about-close {
   width: 28px; height: 28px; border-radius: 50%; border: 1px solid transparent; background: none;
@@ -358,6 +363,16 @@ kbd {
   border-radius: 3px;
   color: var(--muted);
 }
+
+/* Things that play notes: a long press holds a note (or drags), so it mustn't select text
+   or bring up the touch callout menu. The hold buttons also keep touches from turning into
+   pans, which would cut a held note short. */
+:is(#play-note, #play, #arp, #drone, #play-partial, #chords button, #tuning button, .lbl.min, #curve, #gl, #pad) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+:is(#play-note, #play) { touch-action: none; }
 
 /* ---------- stage ---------- */
 #stage { position: relative; overflow: hidden; background: var(--bg); container-type: size; }
