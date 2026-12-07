@@ -120,6 +120,9 @@ const formant = (centre, width, gain) => (k) => (1 / k) * (1 + gain * Math.exp(-
 const RATIO_CAP = 24;
 // free-free bar: mode n at (β_n / β_1)², β ≈ (n + ½)π above the 5th
 const FREE_BAR = [4.73004, 7.8532, 10.99561, 14.13717, 17.27876, 20.42035].map((beta) => +((beta / 4.73004) ** 2).toFixed(3));
+// Himalayan singing bowl, 180 mm, 934 g: its seven lowest modes, measured in Hz by John
+// Bower (Csound manual, "Modal Frequency Ratios")
+const SINGING_BOWL = [221, 614, 1145, 1804, 2577, 3456, 4419].map((frequency) => +(frequency / 221).toFixed(3));
 // circular membrane: zeros of J_m, j_mn / j_01, lowest 24
 const DRUMHEAD = [1, 1.594, 2.136, 2.296, 2.653, 2.918, 3.156, 3.501, 3.598, 3.647, 4.059, 4.132, 4.23, 4.601, 4.61, 4.832, 4.903, 5.084, 5.131, 5.412, 5.54, 5.553, 5.651, 5.977];
 // 1, x, x², … up to the cap
@@ -182,12 +185,13 @@ export const PRESET_GROUPS = [
   },
   {
     name: 'Percussion',
-    about: 'Bars, bells and drums, mostly inharmonic.',
+    about: 'Bars, bells, bowls and drums, mostly inharmonic.',
     items: {
       'Free bar': [explicit(FREE_BAR, decay([1, 0.6, 0.35, 0.2, 0.1], 0.5)), 'Modes of an untuned free bar (1, 2.76, 5.40, 8.93, 13.3, 18.6), the six that fit below 24×. Strongly inharmonic.'],
       Marimba: [explicit([1, 3.93, 9.98, 16.5], [1, 0.45, 0.18, 0.07]), 'Bar tuned so its overtones sit near 4× and 10× the fundamental; the untuned 4th mode (≈16.5×) is approximate.'],
       Xylophone: [explicit([1, 3, 6.1, 10.1, 15.1, 21], decay([1, 0.5, 0.2], 0.5)), 'Bar tuned so its 2nd mode sits a twelfth (3×) above the fundamental; the modes above it are approximate.'],
       Bell: [explicit([0.5, 1, 1.183, 1.506, 2, 2.514, 2.662, 3.011, 4.166, 5.433, 6.79, 8.49, 10.6, 13.3, 16.6, 20.7], decay([0.6, 0.9, 0.7, 0.35, 1, 0.45, 0.3, 0.3, 0.25, 0.15], 0.7)), 'Church-bell partials: hum, prime, minor-third tierce, quint, nominal…; the partials above 5.4× are a smooth approximation.'],
+      'Singing bowl': [explicit(SINGING_BOWL, decay([1, 0.6, 0.35, 0.2], 0.5)), 'Himalayan singing bowl: the measured ring modes of a 180 mm bowl (1, 2.78, 5.18, 8.16, 11.66, 15.64, 20.0×), strongly inharmonic. The amplitudes are an estimate.'],
       Gamelan: [explicit([1, 1.52, 3.46, 3.92, 6.4, 9.5, 13.2, 17.6, 22.6], decay([1, 0.55, 0.5, 0.35, 0.15], 0.6)), 'Metallophone-like inharmonic partials, a rough stand-in for a gamelan bar; the partials above 6.4× are extrapolated.'],
       Timpani: [explicit(Array.from({ length: 24 }, (_, i) => [1, 1.5, 1.98, 2.44, 2.89, 3.33][i] ?? +(3.33 + 0.44 * (i - 5)).toFixed(2)), tail([1, 0.8, 0.6, 0.4, 0.25, 0.15], 24, 2)), 'Kettledrum: air loading pulls the drum modes close to a harmonic series, giving a clear pitch. Modes above the 6th continue the series approximately.'],
       Drumhead: [explicit(DRUMHEAD, tail([1, 0.8, 0.6, 0.55, 0.4, 0.3, 0.25, 0.2], 24, 1.5)), 'Ideal circular membrane: its 24 lowest Bessel-function modes (1, 1.59, 2.14, 2.30…), strongly inharmonic.'],
