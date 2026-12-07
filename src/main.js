@@ -102,7 +102,7 @@ const curve = createDyadCurve($('curve'), (cents) => {
 function bind(id, { value, toValue = (value) => value, fromValue = (value) => value, format, onInput }) {
   const input = $(id);
   const output = input.parentElement.querySelector('output');
-  input.value = fromValue(value);
+  input.value = input.dataset.default = fromValue(value); // double-click returns here (wheel.js)
   if (output) output.textContent = format(value);
   input.addEventListener('input', () => {
     const next = toValue(+input.value);
@@ -387,6 +387,7 @@ canvas.addEventListener('wheel', (event) => {
 // Zoom slider and buttons in the landscape's corner (touch screens have no scroll wheel). The
 // slider runs 0 (farthest) … 100 (nearest); the loop keeps it in step with scrolling and R.
 const zoomSlider = $('zoom-slider');
+zoomSlider.dataset.default = (rendererZoomLevel(renderer) * 100).toFixed(1); // the home view's zoom
 const ZOOM_STEP = 1.25; // camera distance factor per button press
 zoomSlider.addEventListener('input', () => rendererSetZoomLevel(renderer, zoomSlider.value / 100));
 $('zoom-in').onclick = () => rendererZoom(renderer, 1 / ZOOM_STEP);

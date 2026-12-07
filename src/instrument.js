@@ -304,7 +304,8 @@ export function instrumentDrawSpectrum(context, { width, height }, { inst, range
 export function instrumentDrawWave(context, { width, height }, { inst }) {
   context.clearRect(0, 0, width, height);
   const PERIODS = 3;
-  const left = 4, right = width - 4, middle = height / 2, amplitude = height / 2 - 6;
+  const tick = Math.min(6, Math.round(height / 8)); // period tick length, which the wave stays clear of
+  const left = 4, right = width - 4, middle = height / 2, amplitude = height / 2 - tick - 1;
   const parts = [];
   for (let k = 1; k <= inst.n; k++) {
     const amp = inst.amps[k - 1];
@@ -333,10 +334,10 @@ export function instrumentDrawWave(context, { width, height }, { inst }) {
   for (let period = 1; period < PERIODS; period++) {
     const x = Math.round(left + (period / PERIODS) * (right - left)) + 0.5;
     context.beginPath();
-    context.moveTo(x, 3);
-    context.lineTo(x, 9);
-    context.moveTo(x, height - 9);
-    context.lineTo(x, height - 3);
+    context.moveTo(x, 0);
+    context.lineTo(x, tick);
+    context.moveTo(x, height - tick);
+    context.lineTo(x, height);
     context.stroke();
   }
   // the fundamental alone, at its share of the mix
@@ -375,6 +376,7 @@ export function instrumentDrawWave(context, { width, height }, { inst }) {
 
 // ------------------------------------------------------------------ the editor
 const $ = (id) => document.getElementById(id);
+const WAVE_TIP = $('wave-canvas').dataset.tip; // as written in the page, before the timing is added
 
 // The editor's state. onChange(): the instrument was edited. Read-only outside this module:
 // inst (the instrument being edited) and selected (0-based partial picked for the number fields).
@@ -403,6 +405,8 @@ export function createInstrumentEditor(onChange) {
   const resizeObserver = new ResizeObserver(() => draw(editor));
   resizeObserver.observe(editor.canvases.amp);
   resizeObserver.observe(editor.canvases.phase);
+  resizeObserver.observe(editor.canvases.wave); // it flexes with the header, not the panel body
+  markDefaults(editor);
   sync(editor);
   return editor;
 }
@@ -431,8 +435,10 @@ function paintSpec(editor) {
 function paintWave({ canvases, inst, f0 }) {
   const { context, width, height } = setupCanvas(canvases.wave);
   instrumentDrawWave(context, { width, height }, { inst });
-  const caption = $('wave-caption');
-  if (caption) caption.textContent = `3 periods · ${((3 / f0) * 1000).toFixed(1)} ms at ${Math.round(f0)} Hz`;
+  // the waveform sits in the panel header with no caption, so its tooltip carries the timing
+  const tip = `${WAVE_TIP} Now: 3 periods = ${((3 / f0) * 1000).toFixed(1)} ms at ${Math.round(f0)} Hz.`;
+  canvases.wave.dataset.tip = tip;
+  canvases.wave.setAttribute('aria-description', tip);
 }
 function draw(editor) {
   syncFields(editor, document.activeElement);
@@ -456,6 +462,7 @@ function changed(editor, controls = false) {
 function load(editor, name) {
   editor.inst = applyPreset(name);
   editor.preset = editor.base = name;
+  markDefaults(editor);
   sync(editor);
   editor.onChange();
 }
@@ -595,14 +602,18 @@ function bindControls(editor) {
     changed(editor, true);
   };
 }
+// Where the Partials, Octave stretch and Stiffness sliders sit for an instrument.
+const sliderPositions = (inst) => ({ partials: inst.n, stretch: centsOf(inst.stretch), inharm: inst.B > 0 ? (Math.log10(inst.B) + 5) / 3.3 : 0 });
 function syncControls({ inst }) {
-  $('partials').value = inst.n;
+  const positions = sliderPositions(inst);
+  for (const [id, position] of Object.entries(positions)) $(id).value = position;
   $('partials-out').textContent = inst.n;
-  const stretchCents = centsOf(inst.stretch);
-  $('stretch').value = stretchCents;
-  $('stretch-out').textContent = `${Math.round(stretchCents)}¢`;
-  $('inharm').value = inst.B > 0 ? (Math.log10(inst.B) + 5) / 3.3 : 0;
+  $('stretch-out').textContent = `${Math.round(positions.stretch)}¢`;
   $('inharm-out').textContent = inst.B > 0 ? inst.B.toExponential(1) : '0';
+}
+// Double-clicking a slider (see wheel.js) returns it to the last preset picked, like the Reset buttons.
+function markDefaults({ base }) {
+  for (const [id, position] of Object.entries(sliderPositions(applyPreset(base)))) $(id).dataset.default = position;
 }
 
 // ---------------------------------------------------------------- bars and phases

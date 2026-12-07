@@ -56,21 +56,27 @@ stageButton.addEventListener('click', () => {
 });
 
 // Very narrow windows show one panel at a time, picked with the tabs in the top bar (the
-// CSS switches layout at the same width). The open tab is remembered.
+// CSS switches layout at the same width). The open tab is remembered. Short, mid-width
+// windows (a phone on its side) show one panel beside the landscape: the last panel tab
+// picked, marked .side-panel; there the Landscape tab is hidden and L shows or hides the 3D.
 const tabbed = matchMedia('(max-width: 620px)');
+const sideBySide = matchMedia('(min-width: 621px) and (max-width: 980px) and (max-height: 540px)');
 const tabs = [...document.querySelectorAll('.nav-tabs [role=tab]')];
 let currentTab = null;
 let lastPanelTab = 'left'; // where L goes back to from the landscape
 function setTab(id) {
   currentTab = id;
   if (id !== 'stage') lastPanelTab = id;
+  const selected = sideBySide.matches ? lastPanelTab : id;
   for (const tab of tabs) {
-    const on = tab.dataset.panel === id;
-    tab.setAttribute('aria-selected', on);
-    document.getElementById(tab.dataset.panel).classList.toggle('current', on);
+    const panel = document.getElementById(tab.dataset.panel);
+    tab.setAttribute('aria-selected', tab.dataset.panel === selected);
+    panel.classList.toggle('current', tab.dataset.panel === id);
+    panel.classList.toggle('side-panel', tab.dataset.panel === lastPanelTab);
   }
   localStorage.setItem('tab', id);
 }
+sideBySide.addEventListener('change', () => setTab(currentTab)); // which tab shows as picked
 const savedTab = localStorage.getItem('tab');
 setTab(tabs.some((tab) => tab.dataset.panel === savedTab) ? savedTab : 'stage');
 for (const tab of tabs)
@@ -105,7 +111,7 @@ for (const link of links) {
     const element = document.querySelector(link.getAttribute('href'));
     if (!element) return;
     const panel = element.closest('.panel');
-    if (tabbed.matches && panel) setTab(panel.id);
+    if ((tabbed.matches || sideBySide.matches) && panel) setTab(panel.id);
     element.querySelector('details')?.setAttribute('open', '');
     element.scrollIntoView({ block: 'start', behavior: reduceMotion.matches ? 'auto' : 'smooth' });
     flash(element);

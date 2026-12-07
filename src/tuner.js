@@ -220,6 +220,7 @@ export function createTunerPad(canvas, { region, sample, onDrag, onGrab, onRelea
     pin: null, // last pin drawn, for double-click re-centring
     followed: null, // last pin tunerPadFollowPin reacted to
     dragging: false,
+    panning: null, // the axis point grabbed by a middle-drag, while one lasts
   };
   tunerPadBind(pad);
   return pad;
@@ -324,28 +325,46 @@ function toAxis(pad, event) {
   return { x: x0 + (x1 - x0) * fractionX, y: y0 + (y1 - y0) * fractionY };
 }
 
-// Drag to move the pin, double-click to re-centre on it, scroll to zoom.
+// Drag to move the pin, middle-drag to pan, double-click to re-centre on the pin, scroll
+// to zoom.
 function tunerPadBind(pad) {
   const { canvas } = pad;
   canvas.addEventListener('pointerdown', (event) => {
+    if (pad.dragging || pad.panning) return;
     canvas.setPointerCapture(event.pointerId);
+    if (event.button === 1) {
+      event.preventDefault();
+      pad.panning = toAxis(pad, event); // the axis point that stays under the pointer
+      return;
+    }
     pad.dragging = true;
     const point = toAxis(pad, event);
     pad.onDrag(point.x, point.y);
     pad.onGrab();
   });
+  // Stops the browser's middle-click autoscroll on Windows and Linux.
+  canvas.addEventListener('mousedown', (event) => {
+    if (event.button === 1) event.preventDefault();
+  });
   canvas.addEventListener('pointermove', (event) => {
+    if (pad.panning) {
+      const point = toAxis(pad, event);
+      pad.center = { x: pad.center.x - (point.x - pad.panning.x), y: pad.center.y - (point.y - pad.panning.y) };
+      return;
+    }
     if (!pad.dragging) return;
     const point = toAxis(pad, event);
     pad.onDrag(point.x, point.y);
   });
   const endDrag = () => {
+    pad.panning = null;
     if (!pad.dragging) return;
     pad.dragging = false;
     pad.onRelease();
   };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('lostpointercapture', endDrag);
   canvas.addEventListener('dblclick', () => {
     if (pad.pin) tunerPadRecenter(pad, pad.pin);
   });

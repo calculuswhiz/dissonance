@@ -1,4 +1,5 @@
-// Scroll wheel over a slider steps it.
+// Scroll wheel over a slider steps it; double-click returns it to its data-default, which
+// main.js and instrument.js set.
 // (The tuner pad's scroll-zoom lives in tuner.js but shares claimWheel.)
 //
 // One notch moves one "wheel step": the slider's data-wheel value if set (Root uses a
@@ -58,11 +59,19 @@ for (const slider of document.querySelectorAll('input[type=range]')) {
     { passive: false }
   );
 
+  slider.addEventListener('dblclick', () => {
+    const value = slider.dataset.default;
+    if (value === undefined) return;
+    slider.value = value;
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
   // say so in the slider's explanation
   const label = slider.closest('[data-tip]');
   if (label) {
     const fine = coarse > step * 1.5 ? ', Shift for fine steps' : '';
     const unit = slider.dataset.wheelName ? ` by ${slider.dataset.wheelName}` : '';
-    label.dataset.tip += ` Scroll over the slider to step it${unit}${fine}.`;
+    label.dataset.tip += ` Scroll over the slider to step it${unit}${fine}; double-click to reset it.`;
   }
 }
