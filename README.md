@@ -17,6 +17,17 @@ Then open http://localhost:8765. Add `--lan` to open it from a phone on the same
 
 The model is Plomp–Levelt in Sethares' parameterisation, summed over every pair of partials from different notes. It's evaluated per texel in a fragment shader (`src/renderer.js`), with a CPU mirror in `src/dissonance.js`.
 
+## Tests
+
+The tests run in the browser with no dependencies. With `python3 serve.py` running, open http://localhost:8765/tests/ and press **Run all**.
+
+- `?run` runs them on load, and `?run&filter=audio` runs only the tests whose name contains "audio". Each test's name links to a run of just that test.
+- UI tests open the app in a small iframe sized to a desktop, tablet or phone, so the layout tests see real media queries. Audio tests render offline, so nothing plays. The app's saved settings are put back when the run ends.
+- A test also fails if the app logs an error while it runs.
+- When the run ends, `body[data-status]` is `pass` or `fail` and `window.testResults` lists each result, for scripts.
+
+The suites are `tests/*.test.js`, and the small runner is `tests/runner.js`.
+
 ## License
 
 GPL-3.0. See [LICENSE](LICENSE).

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dissonance — tests</title>
+  <style>
+    :root { --bg: #090b0f; --panel: #0f1218; --line: #1e2430; --text: #dde2ec; --muted: #7d879b; --pass: #6bf6d6; --fail: #ff8f5a; }
+    body { margin: 0; padding: 20px 24px 40px; background: var(--bg); color: var(--text); font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 16px; }
+    button, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+    button { cursor: pointer; }
+    input { width: 220px; }
+    #summary { color: var(--muted); font-variant-numeric: tabular-nums; }
+    #summary.pass { color: var(--pass); }
+    #summary.fail { color: var(--fail); }
+    h2 { margin: 18px 0 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    ol { list-style: none; margin: 0; padding: 0; }
+    li { padding: 3px 0; border-top: 1px solid var(--line); }
+    li::before { content: '·'; display: inline-block; width: 18px; color: var(--muted); }
+    li.pass::before { content: '✓'; color: var(--pass); }
+    li.fail::before { content: '✗'; color: var(--fail); }
+    li.running::before { content: '…'; }
+    li .time { color: var(--muted); margin-left: 8px; font-size: 11px; }
+    li a { color: inherit; text-decoration: none; }
+    li a:hover { text-decoration: underline; }
+    pre { margin: 4px 0 4px 18px; color: var(--fail); white-space: pre-wrap; font-size: 12px; }
+    /* the app under test: shown scaled down, so its iframe keeps the size the test asked for */
+    #apps { position: fixed; right: 12px; bottom: 12px; pointer-events: none; transform-origin: bottom right; transform: scale(0.3); }
+    .app-frame { display: block; border: 2px solid var(--line); background: #000; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Dissonance tests</h1>
+    <button id="run">Run all</button>
+    <input id="filter" type="search" placeholder="Filter, e.g. audio" aria-label="Only run tests whose name contains" />
+    <span id="summary">Loading…</span>
+  </header>
+  <p style="color: var(--muted); margin-top: 0">Each test opens the app in a sized frame (bottom right) or renders audio offline, so nothing plays out loud. Your saved app settings are put back after the run. Add <code>?run</code> to the address to start straight away, and <code>&amp;filter=…</code> to run some.</p>
+  <div id="results"></div>
+  <div id="apps"></div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

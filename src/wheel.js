@@ -49,11 +49,13 @@ for (const slider of document.querySelectorAll('input[type=range]')) {
       const current = +slider.value;
       // where the slider will put a value: it rounds to its own step
       const snap = (value) => Math.min(max, Math.max(min, +(min + Math.round((value - min) / step) * step).toFixed(Math.max(decimals(step), decimals(min)))));
-      // the nearest grid point, then further along until the slider would really move: a grid
-      // point halfway between two steps (Root's F♯4, 33/48) rounds up to the step past it
-      let next = min + Math.round((current - min) / increment) * increment;
-      for (let tries = 0; tries < 3 && (snap(next) - current) * direction < step / 2; tries++) next += direction * increment;
-      const value = snap(next);
+      // the next grid point along. The slider can only sit within half a step of a grid point
+      // (Root's F♯4, 33/48, is halfway between two steps), so that close counts as on it.
+      const position = (current - min) / increment;
+      const tolerance = (step / 2 / increment) * 1.01;
+      let index = direction > 0 ? Math.floor(position + tolerance) + 1 : Math.ceil(position - tolerance) - 1;
+      for (let tries = 0; tries < 3 && snap(min + index * increment) === current; tries++) index += direction;
+      const value = snap(min + index * increment);
       if (value === current) return;
       slider.value = value;
       slider.dispatchEvent(new Event('input', { bubbles: true }));
