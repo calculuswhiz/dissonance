@@ -1,12 +1,13 @@
-// Envelope view for the Sound section: how loud each partial is over time for the
-// current attack / decay / damping / volume, mirroring the synth's own maths.
+// Envelope view for the Envelope section: how loud each partial of a clicked note is over time
+// (held for SYNTH_CLICK_HOLD, then released) for the current attack / decay / sustain /
+// release / damping / volume, mirroring the synth's own maths.
 //
 // - envelopeAmp / envelopeSpan / envelopeHeadTime: the envelope maths
 // - envelopeDraw: pure drawing of one note's envelope, with playheads
 // - createEnvelopeView: the view's state, hooked to the synth and the canvas size
 // - envelopeViewUpdate: per-frame update of a view, redrawing only when something changed
 
-import { synthDecayTau } from './audio.js';
+import { synthDecayTau, synthHeldLevel, SYNTH_CLICK_HOLD } from './audio.js';
 
 const MINT = [107, 246, 214];
 const AMBER = [255, 177, 90];
@@ -14,31 +15,48 @@ const MAX_LINES = 10;
 
 const mixRGB = (from, to, amount) => from.map((channel, i) => Math.round(channel + (to[i] - channel) * amount));
 
-// Amplitude of a partial with this ratio at `time` seconds, before amp/volume scaling,
-// for synth parameters { attack, decay, damping }.
+// When a clicked note is released, in seconds from its start (never during the attack).
+const releaseTimeOf = ({ attack }) => Math.max(attack, SYNTH_CLICK_HOLD);
+
+// Amplitude of a partial with this ratio at `time` seconds into a clicked note, before
+// amp/volume scaling, for synth parameters { attack, decay, sustain, release, damping }.
 export function envelopeAmp(params, time, ratio) {
-  if (time < 0) return 0;
-  if (time < params.attack) return time / params.attack;
-  return Math.exp(-(time - params.attack) / synthDecayTau(params, ratio));
+  const decayTau = synthDecayTau(params, ratio);
+  const releaseAt = releaseTimeOf(params);
+  if (time < releaseAt) return synthHeldLevel(params, time, decayTau);
+  const releaseTau = synthDecayTau({ decay: params.release, damping: params.damping }, ratio);
+  return synthHeldLevel(params, releaseAt, decayTau) * Math.exp(-(time - releaseAt) / releaseTau);
 }
 
-// Seconds shown: the attack plus a little past the fundamental's −60 dB point.
-export const envelopeSpan = (params) => Math.max(0.5, params.attack + params.decay * 1.08);
+// When the fundamental of a clicked note has faded by 60 dB: during the decay, if nothing is
+// sustained and it gets there before the release, otherwise partway down the release.
+const silentAt = (params) => {
+  const releaseAt = releaseTimeOf(params);
+  const held = synthHeldLevel(params, releaseAt, params.decay / 6.9);
+  if (held <= 1e-3) return params.attack + params.decay * Math.log(1e3) / 6.9;
+  return releaseAt + params.release * Math.max(0, 1 + (20 * Math.log10(held)) / 60);
+};
 
-// Where a playhead { start, note } is on the envelope, in seconds: it rises through the attack,
-// waits at the peak while the note is held, then runs down the decay from its release.
-export function envelopeHeadTime({ attack }, { start, note }, now) {
+// Seconds shown: a little past the fundamental's −60 dB point.
+export const envelopeSpan = (params) => Math.max(0.5, silentAt(params) * 1.08);
+
+// Where a playhead { start, note, index } is on the envelope, in seconds: it runs through the
+// attack and decay while the note is held, waits at the release mark if it is held longer than a
+// click, and runs down the release once the note is let go.
+export function envelopeHeadTime(params, { start, note, index }, now) {
   const elapsed = (now - start) / 1000;
-  if (note.releasedAt === null) return Math.min(elapsed, attack);
-  return elapsed - Math.max(0, (note.releasedAt - start) / 1000 - attack);
+  const releaseAt = releaseTimeOf(params);
+  const released = note.releases[index];
+  if (released === null || now < released) return Math.min(elapsed, releaseAt);
+  return releaseAt + (now - released) / 1000;
 }
 
-// timbre: { ratios, amps, count }; params: the synth's parameters (attack, decay, damping, volume);
+// timbre: { ratios, amps, count }; params: the synth's parameters (attack … volume, see createSynth);
 // heads: playheads { start (performance.now() ms), note (from synthNoteOn) } of notes sounding
 // now; now: the current time.
 export function envelopeDraw(context, { width, height }, { timbre, params, heads, now }) {
   context.clearRect(0, 0, width, height);
-  const { attack, decay, volume } = params;
+  const { attack, release, volume } = params;
   const duration = envelopeSpan(params);
   const left = 6, right = width - 6, top = 16, bottom = height - 15;
   const xOf = (time) => left + (time / duration) * (right - left);
@@ -143,7 +161,7 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
   context.stroke();
   context.lineWidth = 1;
 
-  // attack end and fundamental's −60 dB point
+  // attack end, release and the fundamental's −60 dB point
   const mark = (time, label, align) => {
     const x = Math.round(xOf(time)) + 0.5;
     context.strokeStyle = 'rgba(255,209,107,0.55)';
@@ -154,11 +172,19 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
     context.stroke();
     context.setLineDash([]);
     context.fillStyle = '#ffd16b';
+    // a label that would run off the edge goes on the mark's other side
+    const labelWidth = context.measureText(label).width;
+    if (align === 'left' && x + 3 + labelWidth > width) align = 'right';
+    else if (align === 'right' && x - 3 - labelWidth < 0) align = 'left';
     context.textAlign = align;
     context.fillText(label, align === 'left' ? x + 3 : x - 3, top - 4);
   };
   if (xOf(attack) - left > 3) mark(attack, `A ${Math.round(attack * 1000)}ms`, 'left');
-  mark(attack + decay, `−60 dB ${decay.toFixed(1)}s`, 'right');
+  const releaseAt = releaseTimeOf(params), silent = silentAt(params);
+  // (when the note has already faded, the release changes nothing, so it isn't marked)
+  if (releaseAt < silent) mark(releaseAt, `R ${release < 1 ? `${Math.round(release * 1000)}ms` : `${release.toFixed(1)}s`}`, 'left');
+  // its label would run into the release's when they are close
+  if (releaseAt >= silent || xOf(silent) - xOf(releaseAt) > 110) mark(silent, `−60 dB ${silent.toFixed(1)}s`, 'right');
 
   // playheads for notes currently sounding
   for (const head of heads) {
@@ -182,9 +208,7 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
 // synth: its parameters (synth.params) are read, and synth.onNote is hooked for the playheads.
 export function createEnvelopeView(canvas, synth) {
   const view = { canvas, synth, timbre: null, heads: [], key: '', hadHeads: false };
-  synth.onNote = (note) => {
-    for (const start of note.starts) view.heads.push({ start, note });
-  };
+  synth.onNote = (note) => note.starts.forEach((start, index) => view.heads.push({ start, note, index }));
   new ResizeObserver(() => (view.key = '')).observe(canvas);
   return view;
 }
@@ -195,8 +219,8 @@ export function envelopeViewUpdate(view, timbre, f0, version) {
   const params = view.synth.params;
   const duration = envelopeSpan(params);
   const now = performance.now();
-  view.heads = view.heads.filter((head) => envelopeHeadTime(params, head, now) < duration);
-  const key = `${version}|${f0}|${params.attack}|${params.decay}|${params.damping}|${params.volume}|${view.canvas.clientWidth}`;
+  view.heads = view.heads.filter((head) => !head.note.stopped && envelopeHeadTime(params, head, now) < duration);
+  const key = `${version}|${f0}|${params.attack}|${params.decay}|${params.sustain}|${params.release}|${params.damping}|${params.volume}|${view.canvas.clientWidth}`;
   if (key === view.key && !view.heads.length && !view.hadHeads) return;
   view.hadHeads = view.heads.length > 0;
   view.key = key;

@@ -47,10 +47,13 @@ for (const slider of document.querySelectorAll('input[type=range]')) {
       const increment = event.shiftKey ? step : coarse;
       // land on the wheel grid (e.g. exact semitones), then move one notch
       const current = +slider.value;
-      const grid = min + Math.round((current - min) / increment) * increment;
-      // (within half a native step counts as on the grid: the slider rounds to its step)
-      const next = Math.abs(grid - current) > step / 2 && Math.sign(grid - current) === direction ? grid : grid + direction * increment;
-      const value = Math.min(max, Math.max(min, +next.toFixed(Math.max(decimals(step), 6))));
+      // where the slider will put a value: it rounds to its own step
+      const snap = (value) => Math.min(max, Math.max(min, +(min + Math.round((value - min) / step) * step).toFixed(Math.max(decimals(step), decimals(min)))));
+      // the nearest grid point, then further along until the slider would really move: a grid
+      // point halfway between two steps (Root's F♯4, 33/48) rounds up to the step past it
+      let next = min + Math.round((current - min) / increment) * increment;
+      for (let tries = 0; tries < 3 && (snap(next) - current) * direction < step / 2; tries++) next += direction * increment;
+      const value = snap(next);
       if (value === current) return;
       slider.value = value;
       slider.dispatchEvent(new Event('input', { bubbles: true }));

@@ -113,6 +113,8 @@ const trianglePhase = (k) => (k % 4 === 3 ? Math.PI : 0);
 const pulsePhase = (duty) => (k) => HALF_PI + (Math.sin(Math.PI * k * duty) < 0 ? Math.PI : 0);
 // 1/n spectrum with a resonance (formant) bump centred on harmonic c
 const formant = (centre, width, gain) => (k) => (1 / k) * (1 + gain * Math.exp(-((k - centre) ** 2) / width));
+// any spectrum with the same kind of resonance bump (a body, head or cone) laid over it
+const resonance = (ampAt, centre, width, gain) => (k) => ampAt(k) * (1 + gain * Math.exp(-((k - centre) ** 2) / width));
 
 // Inharmonic presets list their partials explicitly. Each continues its own series up to
 // RATIO_CAP × the fundamental (the span of a 24-harmonic tone); slots left over start
@@ -137,9 +139,18 @@ const decay = (amps, factor) => Array.from({ length: MAX_PARTIALS }, (_, i) => (
 const tail = (amps, count, power) => Array.from({ length: count }, (_, i) => (i < amps.length ? amps[i] : amps[amps.length - 1] * Math.pow(amps.length / (i + 1), power)));
 
 // Spectra are idealised approximations meant for comparing shapes, not measurements.
+// A preset's envelope (see createSynth): attack, decay and release in seconds, sustain 0…1,
+// damping. These are rough estimates of each instrument's onset and ring time, not
+// measurements. Struck and plucked instruments ring down (sustain 0) and release with their
+// damper, or keep ringing if they have none; blown, bowed and keyboard-held ones sustain.
+const envelope = (attack, decay, sustain, release, damping) => ({ attack, decay, sustain, release, damping });
+const HELD = envelope(0.006, 3, 1, 0.6, 0.6); // a plain oscillator: on while held, quick fade
+const RINGING = envelope(0.006, 6, 0.15, 6, 0.6); // settles low while held and rings on after
+
 export const PRESET_GROUPS = [
   {
     name: 'Waves',
+    envelope: RINGING, // for every item that doesn't set its own
     about: 'Textbook oscillator waveforms.',
     items: {
       Sine: [harmonic((k) => (k === 1 ? 1 : 0)), 'A single pure partial. Only the fundamentals interact, so roughness appears only for small intervals.'],
@@ -154,51 +165,58 @@ export const PRESET_GROUPS = [
     name: 'Winds',
     about: 'Woodwind and brass spectra.',
     items: {
-      Flute: [list([1, 0.55, 0.3, 0.14, 0.09, 0.05, 0.03, 0.02]), 'Strong fundamental and 2nd harmonic, falling off quickly.'],
-      Recorder: [list([1, 0.18, 0.12, 0.04, 0.03, 0.02]), 'Almost a sine wave, with a few faint upper harmonics.'],
-      Clarinet: [harmonic((k) => (k % 2 ? 1 / Math.pow(k, 0.7) : 0.06 / k)), 'Strong odd harmonics with faint even ones.'],
-      Oboe: [list([0.45, 0.75, 1, 0.95, 0.7, 0.5, 0.45, 0.3, 0.22, 0.15, 0.1, 0.08, 0.05, 0.04]), 'Weak fundamental with a formant peak around the 3rd–4th harmonics: nasal and reedy.'],
-      Bassoon: [list([0.35, 0.6, 0.75, 0.95, 1, 0.8, 0.55, 0.4, 0.3, 0.22, 0.15, 0.1, 0.07, 0.05]), 'Low reed with a weak fundamental; the energy peaks around the 5th harmonic.'],
-      Trumpet: [harmonic((k) => Math.pow(k, 0.9) * Math.exp(-0.32 * (k - 1))), 'Bright brass: harmonics rise to a peak around the 3rd, then fall away slowly.'],
-      Horn: [harmonic((k) => k * Math.exp(-0.6 * (k - 1))), 'Darker brass: energy concentrated in the first three harmonics.'],
+      Flute: [list([1, 0.55, 0.3, 0.14, 0.09, 0.05, 0.03, 0.02]), 'Strong fundamental and 2nd harmonic, falling off quickly.', envelope(0.08, 1, 0.9, 0.15, 0.6)],
+      Recorder: [list([1, 0.18, 0.12, 0.04, 0.03, 0.02]), 'Almost a sine wave, with a few faint upper harmonics.', envelope(0.04, 1, 0.9, 0.1, 0.5)],
+      Clarinet: [harmonic((k) => (k % 2 ? 1 / Math.pow(k, 0.7) : 0.06 / k)), 'Strong odd harmonics with faint even ones.', envelope(0.04, 1, 0.9, 0.12, 0.5)],
+      Oboe: [list([0.45, 0.75, 1, 0.95, 0.7, 0.5, 0.45, 0.3, 0.22, 0.15, 0.1, 0.08, 0.05, 0.04]), 'Weak fundamental with a formant peak around the 3rd–4th harmonics: nasal and reedy.', envelope(0.04, 1, 0.9, 0.1, 0.5)],
+      Bassoon: [list([0.35, 0.6, 0.75, 0.95, 1, 0.8, 0.55, 0.4, 0.3, 0.22, 0.15, 0.1, 0.07, 0.05]), 'Low reed with a weak fundamental; the energy peaks around the 5th harmonic.', envelope(0.05, 1, 0.9, 0.12, 0.5)],
+      Trumpet: [harmonic((k) => Math.pow(k, 0.9) * Math.exp(-0.32 * (k - 1))), 'Bright brass: harmonics rise to a peak around the 3rd, then fall away slowly.', envelope(0.03, 0.8, 0.8, 0.12, 0.6)],
+      Horn: [harmonic((k) => k * Math.exp(-0.6 * (k - 1))), 'Darker brass: energy concentrated in the first three harmonics.', envelope(0.06, 1, 0.85, 0.2, 0.6)],
     },
   },
   {
     name: 'Strings',
     about: 'Bowed and plucked strings.',
     items: {
-      Violin: [harmonic(formant(4, 2, 0.9)), 'Sawtooth-like bowed string with a body resonance boosting harmonics around the 4th.'],
-      Cello: [harmonic(formant(2.5, 1.5, 0.9)), 'Bowed string with a body resonance around the 2nd–3rd harmonics.'],
-      Guitar: [{ ...harmonic(pluck(0.2, 1.5)), B: 0.00008 }, 'Plucked at one fifth of the string, so every 5th harmonic is missing. Slight stiffness.'],
-      Harp: [harmonic(pluck(0.45, 2)), 'Plucked near the middle of the string: weak even harmonics, soft and round.'],
+      Violin: [harmonic(formant(4, 2, 0.9)), 'Sawtooth-like bowed string with a body resonance boosting harmonics around the 4th.', envelope(0.08, 1.5, 0.85, 0.3, 0.8)],
+      Cello: [harmonic(formant(2.5, 1.5, 0.9)), 'Bowed string with a body resonance around the 2nd–3rd harmonics.', envelope(0.1, 1.5, 0.85, 0.5, 0.8)],
+      Guitar: [{ ...harmonic(pluck(0.2, 1.5)), B: 0.00008 }, 'Plucked at one fifth of the string, so every 5th harmonic is missing. Slight stiffness.', envelope(0.003, 5, 0, 0.3, 1)],
+      'Resonator guitar': [{ ...harmonic(resonance(pluck(1 / 6, 1.2), 3.5, 3, 1)), B: 0.0001 }, 'Steel strings over a spun-metal cone (as on a Dobro): picked about a sixth of the way along, so every 6th harmonic is missing, with a nasal, metallic boost around the 3rd–4th harmonics and a long, bright ring. An approximation.', envelope(0.003, 6, 0, 0.4, 0.7)],
+      Banjo: [{ ...harmonic(resonance(pluck(1 / 8, 1.2), 5, 6, 1.2)), B: 0.00005 }, 'Thin steel strings over a drum head: picked close to the bridge (about an eighth of the way along, so every 8th harmonic is missing), with the head boosting harmonics around the 5th. Bright and twangy, and it dies away fast. An approximation.', envelope(0.002, 1.5, 0, 0.15, 1.3)],
+      Mandolin: [{ ...harmonic(resonance(pluck(1 / 7, 1.3), 3.5, 3, 0.7)), B: 0.0001 }, 'Short steel strings played with a pick about a seventh of the way along (every 7th harmonic missing), with a small body resonance around the 3rd–4th harmonics. Bright, with a short ring. Its paired strings are played as one. An approximation.', envelope(0.002, 2, 0, 0.2, 1.1)],
+      Ukulele: [{ ...harmonic(resonance(pluck(1 / 4, 2), 2, 1.5, 0.6)), B: 0.00002 }, 'Nylon strings plucked about a quarter of the way along, so every 4th harmonic is missing; soft nylon rolls the upper harmonics off steeply, and a small body boosts the 2nd. Warm and short. An approximation.', envelope(0.004, 2, 0, 0.3, 1.3)],
+      Sitar: [harmonic(resonance(pluck(1 / 13, 0.8), 8, 30, 1.5)), 'Its curved jawari bridge makes the string buzz, which feeds energy into the upper harmonics (a broad hump peaking around the 6th, stronger than the fundamental) and keeps them ringing. Plucked about a thirteenth of the way along, so the 13th harmonic is missing. The sympathetic strings are left out. An approximation.', envelope(0.003, 6, 0, 3, 0.3)],
+      Harp: [harmonic(pluck(0.45, 2)), 'Plucked near the middle of the string: weak even harmonics, soft and round.', envelope(0.004, 6, 0, 3, 0.8)],
     },
   },
   {
     name: 'Keys',
     about: 'Keyboard instruments.',
     items: {
-      Piano: [{ ...harmonic((k) => 1 / Math.pow(k, 1.1)), B: 0.0012 }, 'Harmonic amplitudes with string stiffness (B), so upper partials run sharp.'],
-      Harpsichord: [{ ...harmonic(pluck(0.08, 1)), B: 0.0001 }, 'Plucked very close to the end of the string: many strong harmonics, bright and twangy.'],
-      Organ: [harmonic((k) => ({ 1: 1, 2: 0.8, 3: 0.6, 4: 0.7, 6: 0.4, 8: 0.5, 10: 0.15, 12: 0.2, 16: 0.15 })[k] || 0), 'Drawbar-style harmonics at octaves, 12ths and 15ths.'],
-      'Pipe organ': [list([1, 0.45, 0.3, 0.18, 0.12, 0.08, 0.05, 0.04, 0.03, 0.02]), 'Principal (diapason) flue pipe: strong fundamental, smoothly falling harmonics.'],
+      Piano: [{ ...harmonic((k) => 1 / Math.pow(k, 1.1)), B: 0.0012 }, 'Harmonic amplitudes with string stiffness (B), so upper partials run sharp.', envelope(0.003, 6, 0, 0.4, 1)],
+      Harpsichord: [{ ...harmonic(pluck(0.08, 1)), B: 0.0001 }, 'Plucked very close to the end of the string: many strong harmonics, bright and twangy.', envelope(0.002, 3, 0, 0.25, 0.8)],
+      Organ: [harmonic((k) => ({ 1: 1, 2: 0.8, 3: 0.6, 4: 0.7, 6: 0.4, 8: 0.5, 10: 0.15, 12: 0.2, 16: 0.15 })[k] || 0), 'Drawbar-style harmonics at octaves, 12ths and 15ths.', envelope(0.03, 1, 1, 0.08, 0.3)],
+      'Pipe organ': [list([1, 0.45, 0.3, 0.18, 0.12, 0.08, 0.05, 0.04, 0.03, 0.02]), 'Principal (diapason) flue pipe: strong fundamental, smoothly falling harmonics.', envelope(0.06, 1, 1, 0.15, 0.3)],
     },
   },
   {
     name: 'Percussion',
-    about: 'Bars, bells, bowls and drums, mostly inharmonic.',
+    about: 'Bars, bells, bowls, drums and struck strings, mostly inharmonic.',
     items: {
-      'Free bar': [explicit(FREE_BAR, decay([1, 0.6, 0.35, 0.2, 0.1], 0.5)), 'Modes of an untuned free bar (1, 2.76, 5.40, 8.93, 13.3, 18.6), the six that fit below 24×. Strongly inharmonic.'],
-      Marimba: [explicit([1, 3.93, 9.98, 16.5], [1, 0.45, 0.18, 0.07]), 'Bar tuned so its overtones sit near 4× and 10× the fundamental; the untuned 4th mode (≈16.5×) is approximate.'],
-      Xylophone: [explicit([1, 3, 6.1, 10.1, 15.1, 21], decay([1, 0.5, 0.2], 0.5)), 'Bar tuned so its 2nd mode sits a twelfth (3×) above the fundamental; the modes above it are approximate.'],
-      Bell: [explicit([0.5, 1, 1.183, 1.506, 2, 2.514, 2.662, 3.011, 4.166, 5.433, 6.79, 8.49, 10.6, 13.3, 16.6, 20.7], decay([0.6, 0.9, 0.7, 0.35, 1, 0.45, 0.3, 0.3, 0.25, 0.15], 0.7)), 'Church-bell partials: hum, prime, minor-third tierce, quint, nominal…; the partials above 5.4× are a smooth approximation.'],
-      'Singing bowl': [explicit(SINGING_BOWL, decay([1, 0.6, 0.35, 0.2], 0.5)), 'Himalayan singing bowl: the measured ring modes of a 180 mm bowl (1, 2.78, 5.18, 8.16, 11.66, 15.64, 20.0×), strongly inharmonic. The amplitudes are an estimate.'],
-      Gamelan: [explicit([1, 1.52, 3.46, 3.92, 6.4, 9.5, 13.2, 17.6, 22.6], decay([1, 0.55, 0.5, 0.35, 0.15], 0.6)), 'Metallophone-like inharmonic partials, a rough stand-in for a gamelan bar; the partials above 6.4× are extrapolated.'],
-      Timpani: [explicit(Array.from({ length: 24 }, (_, i) => [1, 1.5, 1.98, 2.44, 2.89, 3.33][i] ?? +(3.33 + 0.44 * (i - 5)).toFixed(2)), tail([1, 0.8, 0.6, 0.4, 0.25, 0.15], 24, 2)), 'Kettledrum: air loading pulls the drum modes close to a harmonic series, giving a clear pitch. Modes above the 6th continue the series approximately.'],
-      Drumhead: [explicit(DRUMHEAD, tail([1, 0.8, 0.6, 0.55, 0.4, 0.3, 0.25, 0.2], 24, 1.5)), 'Ideal circular membrane: its 24 lowest Bessel-function modes (1, 1.59, 2.14, 2.30…), strongly inharmonic.'],
+      'Free bar': [explicit(FREE_BAR, decay([1, 0.6, 0.35, 0.2, 0.1], 0.5)), 'Modes of an untuned free bar (1, 2.76, 5.40, 8.93, 13.3, 18.6), the six that fit below 24×. Strongly inharmonic.', envelope(0.002, 2, 0, 2, 1.2)],
+      Marimba: [explicit([1, 3.93, 9.98, 16.5], [1, 0.45, 0.18, 0.07]), 'Bar tuned so its overtones sit near 4× and 10× the fundamental; the untuned 4th mode (≈16.5×) is approximate.', envelope(0.003, 1.2, 0, 1.2, 1.5)],
+      Xylophone: [explicit([1, 3, 6.1, 10.1, 15.1, 21], decay([1, 0.5, 0.2], 0.5)), 'Bar tuned so its 2nd mode sits a twelfth (3×) above the fundamental; the modes above it are approximate.', envelope(0.002, 0.6, 0, 0.6, 1.2)],
+      Bell: [explicit([0.5, 1, 1.183, 1.506, 2, 2.514, 2.662, 3.011, 4.166, 5.433, 6.79, 8.49, 10.6, 13.3, 16.6, 20.7], decay([0.6, 0.9, 0.7, 0.35, 1, 0.45, 0.3, 0.3, 0.25, 0.15], 0.7)), 'Church-bell partials: hum, prime, minor-third tierce, quint, nominal…; the partials above 5.4× are a smooth approximation.', envelope(0.002, 12, 0, 12, 0.7)],
+      'Singing bowl': [explicit(SINGING_BOWL, decay([1, 0.6, 0.35, 0.2], 0.5)), 'Himalayan singing bowl: the measured ring modes of a 180 mm bowl (1, 2.78, 5.18, 8.16, 11.66, 15.64, 20.0×), strongly inharmonic. The amplitudes are an estimate.', envelope(0.004, 20, 0, 20, 0.6)],
+      Gamelan: [explicit([1, 1.52, 3.46, 3.92, 6.4, 9.5, 13.2, 17.6, 22.6], decay([1, 0.55, 0.5, 0.35, 0.15], 0.6)), 'Metallophone-like inharmonic partials, a rough stand-in for a gamelan bar; the partials above 6.4× are extrapolated.', envelope(0.003, 5, 0, 5, 0.8)],
+      'Hammered dulcimer': [{ ...harmonic(pluck(1 / 9, 1.2)), B: 0.0001 }, 'Steel strings struck with light hammers about a ninth of the way along, so every 9th harmonic is missing; a struck string loses its upper harmonics more slowly than a plucked one, so it is bright and metallic. There are no dampers, so notes ring on after release. Each note\'s 2–4 unison strings are played as one (their slight detuning adds a shimmer this leaves out). An approximation.', envelope(0.002, 5, 0, 5, 0.7)],
+      Timpani: [explicit(Array.from({ length: 24 }, (_, i) => [1, 1.5, 1.98, 2.44, 2.89, 3.33][i] ?? +(3.33 + 0.44 * (i - 5)).toFixed(2)), tail([1, 0.8, 0.6, 0.4, 0.25, 0.15], 24, 2)), 'Kettledrum: air loading pulls the drum modes close to a harmonic series, giving a clear pitch. Modes above the 6th continue the series approximately.', envelope(0.004, 3, 0, 3, 1)],
+      Drumhead: [explicit(DRUMHEAD, tail([1, 0.8, 0.6, 0.55, 0.4, 0.3, 0.25, 0.2], 24, 1.5)), 'Ideal circular membrane: its 24 lowest Bessel-function modes (1, 1.59, 2.14, 2.30…), strongly inharmonic.', envelope(0.003, 1.2, 0, 1.2, 1.2)],
     },
   },
   {
     name: 'Synthetic',
+    envelope: HELD, // for every item that doesn't set its own
     about: 'Theoretical spectra for exploring alternative tunings.',
     items: {
       Stretched: [{ ...harmonic((k) => 1 / k), stretch: 2.1 }, 'Every partial stretched so the "octave" is about 1285¢. Consonant intervals stretch with it.'],
@@ -213,7 +231,11 @@ export const PRESET_GROUPS = [
 
 export const PRESETS = {};
 for (const group of PRESET_GROUPS)
-  for (const [name, [definition, info]] of Object.entries(group.items)) PRESETS[name] = { ...definition, info, group: group.name };
+  for (const [name, [definition, info, itemEnvelope]] of Object.entries(group.items))
+    PRESETS[name] = { ...definition, info, group: group.name, envelope: itemEnvelope ?? group.envelope };
+
+// The envelope a preset sets (a copy).
+export const presetEnvelope = (name) => ({ ...PRESETS[name].envelope });
 
 export function applyPreset(name) {
   const preset = PRESETS[name];

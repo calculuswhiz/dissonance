@@ -4,7 +4,7 @@ import {
   rendererPick, rendererRequestDraw, rendererDrawFrame, rendererFrequencies, rendererAxisAt,
 } from './renderer.js';
 import {
-  createSynth, synthWake, synthRenew, synthSetVolume, synthSetTimbre, synthNoteOn, synthNoteOff, synthPluck, synthStartDrone, synthRetuneDrone, synthStopDrone,
+  createSynth, synthWake, synthRenew, synthSetVolume, synthSetTimbre, synthNoteOn, synthNoteOff, synthPluck, synthStartDrone, synthRetuneDrone, synthStopDrone, synthStopAll, SYNTH_CLICK_HOLD,
 } from './audio.js';
 import { createInstrumentEditor, instrumentEditorSetF0 } from './instrument.js';
 import { createDyadCurve, dyadCurveUpdate, dyadCurveSetMarkers, DYAD_SAMPLES } from './curve.js';
@@ -14,7 +14,7 @@ import {
 import { createEnvelopeView, envelopeViewUpdate } from './envelope.js';
 import { createTouchGuard } from './touchguard.js';
 import {
-  buildTimbre, partialRatio, chordDissonance, approxRatio, approxChord, intervalName, noteName, fmtCents, JUST,
+  buildTimbre, partialRatio, presetEnvelope, chordDissonance, approxRatio, approxChord, intervalName, noteName, fmtCents, JUST,
 } from './dissonance.js';
 
 const $ = (id) => document.getElementById(id);
@@ -81,7 +81,7 @@ const minimaSettler = createSettler();
 settlerMark(curveSettler);
 
 // ---------------------------------------------------------------- instrument
-const editor = createInstrumentEditor(onTimbreChange);
+const editor = createInstrumentEditor(onTimbreChange, (name) => applyEnvelope(presetEnvelope(name)));
 instrumentEditorSetF0(editor, state.f0);
 function onTimbreChange() {
   timbre = buildTimbre(editor.inst);
@@ -99,17 +99,30 @@ const curve = createDyadCurve($('curve'), (cents) => {
 });
 
 // ---------------------------------------------------------------- controls
+// Wire a slider to a value. Returns set(value, asDefault): moves the slider and its readout
+// (without calling onInput) and, if asDefault, makes it what a double-click returns to.
 function bind(id, { value, toValue = (value) => value, fromValue = (value) => value, format, onInput }) {
   const input = $(id);
   const output = input.parentElement.querySelector('output');
-  input.value = input.dataset.default = fromValue(value); // double-click returns here (wheel.js)
-  if (output) output.textContent = format(value);
+  const set = (next, asDefault = false) => {
+    input.value = fromValue(next);
+    if (asDefault) input.dataset.default = input.value; // double-click returns here (wheel.js)
+    if (output) output.textContent = format(next);
+  };
+  set(value, true);
   input.addEventListener('input', () => {
     const next = toValue(+input.value);
     onInput(next);
     if (output) output.textContent = format(next);
   });
+  return set;
 }
+// A slider running 0…1 across min…max seconds on a log scale, so short times get room too.
+const logSeconds = (min, max) => ({
+  toValue: (position) => +(min * Math.pow(max / min, position)).toPrecision(2),
+  fromValue: (seconds) => Math.log(seconds / min) / Math.log(max / min),
+  format: (seconds) => (seconds < 1 ? `${Math.round(seconds * 1000)}ms` : `${seconds.toFixed(1)}s`),
+});
 
 const formatHz = (frequency) => `${noteName(frequency).name} ${Math.round(frequency)}`;
 bind('f0', {
@@ -122,12 +135,26 @@ bind('f0', {
     renderer.params.f0 = frequency;
     instrumentEditorSetF0(editor, frequency);
     if (state.mode === 0) rendererInvalidate(renderer);
+    // the dyad landscape's y axis is the root, so the pin rides along with it
+    else if (state.pin) setPin({ x: state.pin.x, y: Math.log2(frequency) });
     settlerMark(curveSettler);
   },
 });
-bind('attack', { value: synth.params.attack, format: (value) => `${Math.round(value * 1000)}ms`, onInput: (value) => (synth.params.attack = value) });
-bind('decay', { value: synth.params.decay, format: (value) => `${value.toFixed(1)}s`, onInput: (value) => (synth.params.decay = value) });
-bind('damping', { value: synth.params.damping, format: (value) => value.toFixed(2), onInput: (value) => (synth.params.damping = value) });
+// The envelope: each preset sets its own (presetEnvelope), which double-clicks return to.
+const envelopeSliders = {
+  attack: bind('attack', { value: synth.params.attack, format: (value) => `${Math.round(value * 1000)}ms`, onInput: (value) => (synth.params.attack = value) }),
+  decay: bind('decay', { value: synth.params.decay, ...logSeconds(0.1, 20), onInput: (value) => (synth.params.decay = value) }),
+  sustain: bind('sustain', { value: synth.params.sustain, format: (value) => `${Math.round(value * 100)}%`, onInput: (value) => (synth.params.sustain = value) }),
+  release: bind('release', { value: synth.params.release, ...logSeconds(0.02, 20), onInput: (value) => (synth.params.release = value) }),
+  damping: bind('damping', { value: synth.params.damping, format: (value) => value.toFixed(2), onInput: (value) => (synth.params.damping = value) }),
+};
+function applyEnvelope(envelope) {
+  for (const [key, value] of Object.entries(envelope)) {
+    synth.params[key] = value;
+    envelopeSliders[key](value, true);
+  }
+}
+applyEnvelope(presetEnvelope(editor.base));
 bind('volume', { value: synth.params.volume, format: (value) => `${Math.round(value * 100)}%`, onInput: (value) => synthSetVolume(synth, value) });
 bind('scale', { value: renderer.params.scale, format: (value) => value.toFixed(2), onInput: (value) => (renderer.params.scale = value) });
 bind('gamma', { value: renderer.params.gamma, format: (value) => value.toFixed(2), onInput: (value) => (renderer.params.gamma = value) });
@@ -162,7 +189,7 @@ $('t-minima').addEventListener('change', (event) => {
 for (const button of document.querySelectorAll('#mode button'))
   button.onclick = () => {
     state.mode = +button.dataset.mode;
-    state.pin = { x: 0, y: Math.log2(220) };
+    state.pin = { x: 0, y: Math.log2(state.f0) }; // (on the dyad landscape, at the Root slider's pitch)
     state.ref = state.mode === 0 ? TRIADS[0] : DYADS[4];
     document.querySelectorAll('#mode button').forEach((other) => other.classList.toggle('on', other === button));
     applyMode();
@@ -181,6 +208,7 @@ function playPartial() {
   synthPluck(synth, [state.f0], 0, [{ r: partialRatio(k, editor.inst), a: 1, ph: editor.inst.phase[k - 1] }]);
 }
 $('play-partial').onclick = () => playPartial();
+$('play-envelope').onclick = () => synthPluck(synth, [state.f0]);
 $('arp').onclick = () => play(true);
 $('drone').onclick = () => toggleDrone();
 
@@ -416,7 +444,7 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   const key = event.key.toLowerCase();
-  if (key === ' ' || key === 'enter' || key === 'a' || key === 'r' || key === 'n' || key === 'p') {
+  if (key === ' ' || key === 'enter' || key === 'a' || key === 'r' || key === 'n' || key === 'p' || key === 's') {
     event.preventDefault();
     if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
   }
@@ -426,6 +454,7 @@ window.addEventListener('keydown', (event) => {
   else if (key === 'a') play(true);
   else if (key === 'r') rendererResetCamera(renderer);
   else if (key === 'p') playPartial();
+  else if (key === 's') stopAll();
 });
 window.addEventListener('keyup', (event) => holdEnd(`key ${event.key.toLowerCase()}`));
 
@@ -439,8 +468,9 @@ function play(arpeggio) {
   synthPluck(synth, frequenciesOf(point), arpeggio ? 0.3 : 0);
 }
 
-// Held notes: Play note and Play sound for as long as their button or key is held, then fall
-// away with the Sound decay. A tap is an ordinary pluck.
+// Held notes: Play note and Play sound for as long as their button or key is held, then fade
+// with the envelope's release. A tap (shorter than TAP_MS) plays out like a click instead.
+const TAP_MS = 250;
 const noteAtRoot = () => synthNoteOn(synth, [state.f0]);
 const chordAtFocus = () => {
   const point = focus();
@@ -453,8 +483,10 @@ function holdStart(holder, note) {
   if (note) heldNotes.set(holder, note);
 }
 function holdEnd(holder) {
-  synthNoteOff(synth, heldNotes.get(holder));
+  const note = heldNotes.get(holder);
+  if (!note) return;
   heldNotes.delete(holder);
+  synthNoteOff(synth, note, performance.now() - note.starts[0] < TAP_MS ? SYNTH_CLICK_HOLD : 0);
 }
 const holdEndAll = () => [...heldNotes.keys()].forEach(holdEnd);
 window.addEventListener('blur', holdEndAll); // a key released in another window never reports
@@ -468,18 +500,33 @@ function holdToPlay(button, start) {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
     button.addEventListener(type, (event) => holdEnd(`pointer ${event.pointerId}`));
   // activated without a pointer (keyboard focus, assistive tech): a pluck
-  button.addEventListener('click', (event) => event.detail === 0 && synthNoteOff(synth, start()));
+  button.addEventListener('click', (event) => event.detail === 0 && synthNoteOff(synth, start(), SYNTH_CLICK_HOLD));
   button.addEventListener('contextmenu', (event) => event.preventDefault()); // a long press is a hold
 }
 holdToPlay($('play-note'), noteAtRoot);
 holdToPlay($('play'), chordAtFocus);
-function toggleDrone() {
-  state.drone = !state.drone;
+function setDroneButton() {
   $('drone').classList.toggle('on', state.drone);
   $('drone').setAttribute('aria-pressed', state.drone);
+}
+function toggleDrone() {
+  state.drone = !state.drone;
+  setDroneButton();
   if (state.drone) synthStartDrone(synth, frequenciesOf(focus()));
   else synthStopDrone(synth);
 }
+// Silence everything (the Stop button, S): the synth cuts every note and the drone; the drone
+// switches off, and held buttons and keys count as let go.
+function stopAll() {
+  synthStopAll(synth);
+  state.drone = padDrone = false;
+  setDroneButton();
+  heldNotes.clear();
+}
+$('stop-btn').addEventListener('click', () => {
+  stopAll();
+  $('stop-btn').blur(); // keep Space/Enter shortcuts going to the app
+});
 
 // ---------------------------------------------------------------- readout
 function ratioCell(cents) {

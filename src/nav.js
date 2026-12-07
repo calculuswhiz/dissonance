@@ -56,11 +56,11 @@ stageButton.addEventListener('click', () => {
 });
 
 // Very narrow windows show one panel at a time, picked with the tabs in the top bar (the
-// CSS switches layout at the same width). The open tab is remembered. Short, mid-width
-// windows (a phone on its side) show one panel beside the landscape: the last panel tab
+// CSS switches layout at the same width). The open tab is remembered. Middle widths (a
+// tablet, a phone on its side) show one panel beside the landscape: the last panel tab
 // picked, marked .side-panel; there the Landscape tab is hidden and L shows or hides the 3D.
 const tabbed = matchMedia('(max-width: 620px)');
-const sideBySide = matchMedia('(min-width: 621px) and (max-width: 980px) and (max-height: 540px)');
+const sideBySide = matchMedia('(min-width: 621px) and (max-width: 980px)');
 const tabs = [...document.querySelectorAll('.nav-tabs [role=tab]')];
 let currentTab = null;
 let lastPanelTab = 'left'; // where L goes back to from the landscape

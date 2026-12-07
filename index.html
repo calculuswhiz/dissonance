@@ -18,6 +18,7 @@
       <button role="tab" data-panel="stage" aria-controls="stage" aria-selected="false" data-tip="The 3D roughness landscape (L).">Landscape</button>
     </div>
     <button id="stage-btn" class="nav-toggle" aria-pressed="true" data-tip="Show or hide the 3D landscape (L). Hiding it gives its space to the panels; the readout, tuner and dyad curve keep working."><span id="stage-label">Hide 3D</span><svg class="cube" viewBox="0 0 16 16" aria-hidden="true"><path class="cube-top" d="M8 1.75 14 5.25 8 8.75 2 5.25Z" /><path d="M8 1.75 14 5.25V10.75L8 14.25 2 10.75V5.25ZM2 5.25 8 8.75 14 5.25M8 8.75V14.25" /></svg></button>
+    <button id="stop-btn" class="nav-stop" aria-label="Stop all sound" data-tip="Stop all sound now (S): notes held or still ringing, an arpeggio's notes still to come, the drone and the reverb's tail."><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1" /></svg><span class="nav-stop-label">Stop</span></button>
     <button id="help-btn" class="nav-help" aria-pressed="false" aria-label="Help mode: click anything to see what it does">?</button>
   </header>
   <div id="app">
@@ -28,7 +29,7 @@
         <nav class="panel-nav" aria-label="Timbre sections">
           <a href="#sec-instrument" data-tip="Jump to the instrument builder: presets, partial amplitudes and tuning.">Instrument</a>
           <a href="#sec-curve" data-tip="Jump to the two-note dissonance curve: which intervals this timbre makes smooth or rough, at the root pitch set there.">Dyad curve</a>
-          <a href="#sec-sound" data-tip="Jump to sound settings: envelope and volume.">Sound</a>
+          <a href="#sec-envelope" data-tip="Jump to the envelope: how each note starts, holds and fades (each preset sets its own), and the volume.">Envelope</a>
         </nav>
       </header>
       <div class="panel-body">
@@ -56,7 +57,7 @@
           <div class="nums partial-nums">
             <div class="p-head">
               <span id="p-name" data-tip="The partial the number fields edit. Click a bar, spectrum stem or phase column to pick another.">Partial 1</span>
-              <button id="play-partial" class="play-mini" aria-label="Play this partial alone" data-tip="Play this partial on its own, at the root pitch times its ratio and with its phase, using the Sound envelope (P).">
+              <button id="play-partial" class="play-mini" aria-label="Play this partial alone" data-tip="Play this partial on its own, at the root pitch times its ratio and with its phase, using the envelope (P).">
                 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.2 10 6 3.5 9.8Z" /></svg>Play
               </button>
             </div>
@@ -91,21 +92,28 @@
         <section id="sec-curve">
           <h2>Dyad curve</h2>
           <canvas id="curve" data-tip="Roughness of two notes as the interval above the root grows. Gold labels are local minima, named by the nearest simple ratio: click one to play exactly that interval. Clicking the curve plays the interval under the pointer (snapping to a nearby minimum)."></canvas>
-          <label class="ctl" data-tip="Frequency of the lowest note. Roughness depends on register because the ear's critical bandwidth does, so the curve's valleys shift as the root moves. It also sets the pitch of every note played and the landscape."><span>Root</span><input id="f0" type="range" min="0" max="1" step="0.001" data-wheel="0.020833333333" data-wheel-name="semitone" /><output id="f0-out"></output></label>
+          <label class="ctl" data-tip="Frequency of the lowest note. Roughness depends on register because the ear's critical bandwidth does, so the curve's valleys shift as the root moves. It also sets the pitch of every note played and the triad landscape; on the Dyad × register landscape it moves the pin to that root."><span>Root</span><input id="f0" type="range" min="0" max="1" step="0.001" data-wheel="0.020833333333" data-wheel-name="semitone" /><output id="f0-out"></output></label>
           <p class="note">Roughness of two notes against the root. Gold labels are local minima, named by the nearest simple ratio. Click a label, or anywhere on the curve, to play it.</p>
         </section>
 
-        <section id="sec-sound">
-          <h2>Sound</h2>
-          <canvas id="env-canvas" class="editor" data-tip="Envelope of one played note with the current instrument and settings: levels in dB, so steady decays are straight lines. The white outline is the overall level, coloured lines are the strongest partials (mint = low, amber = high). Damping makes high partials fade faster; the dotted line is the volume level. A playhead runs across when a note plays, and waits at the peak while one is held."></canvas>
+        <section id="sec-envelope">
+          <div class="section-head">
+            <h2>Envelope</h2>
+            <button id="play-envelope" class="play-mini" aria-label="Play the envelope" data-tip="Play the note the graph shows: one note at the root pitch, held for 1.5 s, then released. The playhead follows it across the graph.">
+              <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.2 10 6 3.5 9.8Z" /></svg>Play
+            </button>
+          </div>
+          <canvas id="env-canvas" class="editor" data-tip="Envelope of one clicked note with the current instrument and settings: held for 1.5 s (R marks the release), then let go. Levels are in dB, so steady decays are straight lines. The white outline is the overall level, coloured lines are the strongest partials (mint = low, amber = high). Damping makes high partials fade faster; the dotted line is the volume level. A playhead runs across when a note plays; a note held longer than a click waits at R until you let go."></canvas>
           <label class="ctl" data-tip="Fade-in time of each played note."><span>Attack</span><input id="attack" type="range" min="0.002" max="0.6" step="0.001" /><output id="attack-out"></output></label>
-          <label class="ctl" data-tip="Time for the fundamental to fade by about 60 dB."><span>Decay</span><input id="decay" type="range" min="0.3" max="10" step="0.1" /><output id="decay-out"></output></label>
-          <label class="ctl" data-tip="How much faster higher partials die away than the fundamental (0 = all decay together)."><span>Damping</span><input id="damping" type="range" min="0" max="2" step="0.05" /><output id="damping-out"></output></label>
+          <label class="ctl" data-tip="While a note is held: how long the fundamental takes to fall about 60 dB towards the sustain level. Struck and plucked instruments ring down with it; with 100% sustain it does nothing."><span>Decay</span><input id="decay" type="range" min="0" max="1" step="0.001" /><output id="decay-out"></output></label>
+          <label class="ctl" data-tip="The level a held note settles at once the decay is over: 0% for instruments that ring down (piano, bells), near 100% for ones that are blown, bowed or held on a key (flute, violin, organ)."><span>Sustain</span><input id="sustain" type="range" min="0" max="1" step="0.01" /><output id="sustain-out"></output></label>
+          <label class="ctl" data-tip="After a note is let go (or a click's 1.5 s are up): how long the fundamental takes to fade about 60 dB from wherever it was. Short for dampers and stopped pipes, long for bells and harps that ring on."><span>Release</span><input id="release" type="range" min="0" max="1" step="0.001" /><output id="release-out"></output></label>
+          <label class="ctl" data-tip="How much faster higher partials die away than the fundamental, in both the decay and the release (0 = all fade together)."><span>Damping</span><input id="damping" type="range" min="0" max="2" step="0.05" /><output id="damping-out"></output></label>
           <label class="ctl" data-tip="Master output level."><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.01" /><output id="volume-out"></output></label>
         </section>
       </div>
       <div class="panel-foot row-buttons">
-        <button id="play-note" data-tip="Play one note of the current instrument at the root pitch. Hold the button (or N) to sustain it; it fades with the Sound decay when you let go.">Play note <kbd>N</kbd></button>
+        <button id="play-note" data-tip="Play one note of the current instrument at the root pitch. Hold the button (or N) to hold it; it fades with the envelope's release when you let go. A click holds it for 1.5 s.">Play note <kbd>N</kbd></button>
       </div>
     </section>
 
@@ -148,7 +156,7 @@
           </div>
         </div>
       </div>
-      <div id="hint">drag to orbit · scroll to zoom · click to play · <kbd>space</kbd> drone · <kbd>A</kbd> arpeggio · <kbd>←↑↓→</kbd> nudge · <kbd>R</kbd> reset view</div>
+      <div id="hint">drag to orbit · scroll to zoom · click to play · <kbd>space</kbd> drone · <kbd>A</kbd> arpeggio · <kbd>←↑↓→</kbd> nudge · <kbd>R</kbd> reset view · <kbd>S</kbd> stop sound</div>
       <div id="error" hidden></div>
     </main>
 
@@ -199,7 +207,7 @@
         </section>
       </div>
       <div class="panel-foot row-buttons">
-        <button id="play" data-tip="Play the chord under the cursor, or the pinned chord. Hold the button (or Enter) to sustain it; it fades with the Sound decay when you let go.">Play <kbd>↵</kbd></button>
+        <button id="play" data-tip="Play the chord under the cursor, or the pinned chord. Hold the button (or Enter) to hold it; it fades with the envelope's release when you let go. A click holds it for 1.5 s.">Play <kbd>↵</kbd></button>
         <button id="arp" data-tip="Play the notes one after another, low to high (A).">Arpeggio <kbd>A</kbd></button>
         <button id="drone" aria-pressed="false" data-tip="Sustain the chord and follow the cursor or pin, so you can hear beating change as you move (Space).">Drone <kbd>␣</kbd></button>
       </div>

@@ -378,11 +378,13 @@ export function instrumentDrawWave(context, { width, height }, { inst }) {
 const $ = (id) => document.getElementById(id);
 const WAVE_TIP = $('wave-canvas').dataset.tip; // as written in the page, before the timing is added
 
-// The editor's state. onChange(): the instrument was edited. Read-only outside this module:
+// The editor's state. onChange(): the instrument was edited. onPreset(name): a preset was picked
+// (after onChange). Read-only outside this module:
 // inst (the instrument being edited) and selected (0-based partial picked for the number fields).
-export function createInstrumentEditor(onChange) {
+export function createInstrumentEditor(onChange, onPreset) {
   const editor = {
     onChange,
+    onPreset,
     canvases: { amp: $('amp-canvas'), phase: $('phase-canvas'), spec: $('spec-canvas'), wave: $('wave-canvas') },
     inst: applyPreset('Sawtooth'),
     preset: 'Sawtooth', // highlighted preset: cleared by any edit
@@ -465,6 +467,7 @@ function load(editor, name) {
   markDefaults(editor);
   sync(editor);
   editor.onChange();
+  editor.onPreset?.(name);
 }
 function buildPresets(editor) {
   const tabs = $('preset-groups');
