@@ -90,7 +90,7 @@ suite('Controls', () => {
     assertEqual(stuck.join(', '), '', 'sliders that stopped moving');
   }, { timeout: 30000 });
 
-  test('Stop (button and S) switches the drone off', async () => {
+  test("Stop (the top bar's, each panel's and S) switches the drone off", async () => {
     const app = await appOpen();
     const drone = appQuery(app, '#drone');
     appKey(app, ' ');
@@ -101,6 +101,12 @@ suite('Controls', () => {
     assertTrue(drone.classList.contains('on'), 'Space starts it again');
     appKey(app, 's');
     assertTrue(!drone.classList.contains('on'), 'S stops it');
+    for (const panel of ['#left', '#right']) {
+      appKey(app, ' ');
+      assertTrue(drone.classList.contains('on'), 'Space starts it again');
+      appClick(app, `${panel} .panel-foot .foot-stop`);
+      assertTrue(!drone.classList.contains('on'), `the Stop at the foot of ${panel} stops it`);
+    }
   });
 
   test('the Envelope section: named, linked, with a Play button that starts a playhead', async () => {

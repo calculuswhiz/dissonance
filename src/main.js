@@ -523,10 +523,13 @@ function stopAll() {
   setDroneButton();
   heldNotes.clear();
 }
-$('stop-btn').addEventListener('click', () => {
-  stopAll();
-  $('stop-btn').blur(); // keep Space/Enter shortcuts going to the app
-});
+// the top bar's Stop, and the small ones at the foot of each panel
+for (const button of document.querySelectorAll('#stop-btn, .foot-stop')) {
+  button.addEventListener('click', () => {
+    stopAll();
+    button.blur(); // keep Space/Enter shortcuts going to the app
+  });
+}
 
 // ---------------------------------------------------------------- readout
 function ratioCell(cents) {

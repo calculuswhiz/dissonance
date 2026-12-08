@@ -39,7 +39,7 @@ suite('Presets', () => {
   test('the Waves presets ring on with a low sustain; Synthetic ones hold', () => {
     for (const name of Object.keys(PRESET_GROUPS.find((group) => group.name === 'Waves').items)) {
       const { decay, sustain, release } = presetEnvelope(name);
-      assertTrue(sustain <= 0.2 && decay >= 5 && release >= 5, `${name}: long decay and release, low sustain`);
+      assertTrue(sustain <= 0.1 && decay >= 4 && release >= 5, `${name}: long decay and release, low sustain`);
     }
     for (const name of Object.keys(PRESET_GROUPS.find((group) => group.name === 'Synthetic').items)) assertEqual(presetEnvelope(name).sustain, 1, `${name} sustain`);
   });

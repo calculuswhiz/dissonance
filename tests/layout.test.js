@@ -15,6 +15,15 @@ const linksFit = (app, panel) => {
   return nav.scrollWidth <= nav.clientWidth + 1;
 };
 
+// the panel's foot: its buttons on one row, ending with the small Stop
+const footFits = (app, panel) => {
+  const buttons = [...app.document.querySelectorAll(`${panel} .panel-foot button`)].map((button) => button.getBoundingClientRect());
+  const foot = appBox(app, `${panel} .panel-foot`);
+  const stop = appBox(app, `${panel} .panel-foot .foot-stop`);
+  const row = buttons.every((box) => Math.abs(box.top - buttons[0].top) < 2);
+  return row && stop.right === Math.max(...buttons.map((box) => box.right)) && stop.right <= foot.right && stop.width < 40;
+};
+
 suite('Layout', () => {
   test('desktop (1280×800): both panels and the landscape side by side, no panel tabs', async () => {
     const app = await appOpen({ width: 1280, height: 800 });
@@ -25,6 +34,7 @@ suite('Layout', () => {
     assertTrue(!displayed(app, '.nav-tabs'), 'no panel tabs');
     assertTrue(shown(app, '#stage-btn') && shown(app, '#stop-btn'), 'Hide 3D and Stop in the top bar');
     assertTrue(sameRow(app, '#wave-canvas', '#left-title'), 'the waveform sits on the Timbre title row');
+    assertTrue(footFits(app, '#left') && footFits(app, '#right'), 'each panel foot is one row ending in a small Stop');
   });
 
   test('narrower desktop (1000×800): 280 px panels keep the waveform on the title row', async () => {
@@ -75,6 +85,10 @@ suite('Layout', () => {
     assertTrue(shown(app, '#left') && !shown(app, '#stage'), 'the Timbre tab shows Timbre alone');
     assertTrue(!displayed(app, '.nav-stop-label'), 'Stop shows only its square');
     assertTrue(appBox(app, '#stop-btn').right <= 375, 'Stop fits in the bar');
+    assertTrue(footFits(app, '#left'), 'Timbre foot: one row ending in a small Stop');
+    appClick(app, '.nav-tabs [data-panel=right]');
+    await appFrames(app, 1);
+    assertTrue(footFits(app, '#right'), 'Harmony foot: one row ending in a small Stop');
   });
 
   test('the chord readout uses its smaller size', async () => {

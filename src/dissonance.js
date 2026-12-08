@@ -145,7 +145,7 @@ const tail = (amps, count, power) => Array.from({ length: count }, (_, i) => (i 
 // damper, or keep ringing if they have none; blown, bowed and keyboard-held ones sustain.
 const envelope = (attack, decay, sustain, release, damping) => ({ attack, decay, sustain, release, damping });
 const HELD = envelope(0.006, 3, 1, 0.6, 0.6); // a plain oscillator: on while held, quick fade
-const RINGING = envelope(0.006, 6, 0.15, 6, 0.6); // settles low while held and rings on after
+const RINGING = envelope(0.006, 4.6, 0.05, 6, 0.6); // settles low while held and rings on after
 
 export const PRESET_GROUPS = [
   {
