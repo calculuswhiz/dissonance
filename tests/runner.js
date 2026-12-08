@@ -50,8 +50,8 @@ const openApps = new Set();
 // Load the app at width × height CSS px, from a clean localStorage. Resolves once it has drawn
 // a couple of frames. The app's errors (uncaught, rejected promises, console.error) are
 // collected in app.errors; the runner fails a test that leaves any.
-export async function appOpen({ width = 1280, height = 800 } = {}) {
-  localStorage.clear();
+export async function appOpen({ width = 1280, height = 800, keepStorage = false } = {}) {
+  if (!keepStorage) localStorage.clear(); // keepStorage: as a reload would, with what earlier apps saved
   const frame = document.createElement('iframe');
   frame.className = 'app-frame';
   frame.style.width = `${width}px`;

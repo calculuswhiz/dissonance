@@ -131,6 +131,7 @@ uniform int uFlags;
 uniform int uMode;
 uniform vec3 uCursor;
 uniform vec3 uPin;
+uniform vec2 uCut; // a row to mark across the surface: (v, on)
 out vec4 o;
 
 vec3 palette(float t) {
@@ -201,6 +202,7 @@ void main() {
     float r = length(vUV - cu);
     col = mix(col, vec3(1.0), (1.0 - smoothstep(0.0, fwidth(r) * 1.5, abs(r - 0.018))) * 0.9);
   }
+  if (uCut.y > 0.5) col = mix(col, vec3(0.42, 0.98, 0.84), at(vUV.y, uCut.x, 1.8) * 0.75);
   if (uPin.z > 0.5) {
     float r = length(vUV - uPin.xy);
     col = mix(col, vec3(1.0, 0.82, 0.42), 1.0 - smoothstep(0.009, 0.009 + fwidth(r) * 1.5, r));
@@ -492,6 +494,7 @@ export function createRenderer(canvas) {
     },
     cursor: null,
     pin: null,
+    cut: null, // v of a row to mark across the surface (where the dyad curve slices it), or null
     points: [],
     onComputed: null,
     timbre: null,
@@ -697,7 +700,7 @@ export function rendererRequestDraw(renderer) {
 // Draw a frame, computing the field first if it is out of date. Skips the drawing (and
 // returns false) when nothing the frame depends on has changed since the last one.
 export function rendererDrawFrame(renderer) {
-  const { canvas, gl, camera, params, cursor, pin } = renderer;
+  const { canvas, gl, camera, params, cursor, pin, cut } = renderer;
   if (!renderer.timbre) return false;
   if (renderer.dirty) rendererComputeField(renderer);
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
@@ -705,7 +708,7 @@ export function rendererDrawFrame(renderer) {
   // the field, the ranges, grid and just-ratio lines all clear frameKey through rendererComputeField
   const key = [
     width, height, camera.yaw, camera.pitch, camera.dist, params.orthographic, params.scale, params.gamma, params.flags,
-    cursor ? `${cursor.u},${cursor.v}` : '', pin ? `${pin.u},${pin.v}` : '',
+    cursor ? `${cursor.u},${cursor.v}` : '', pin ? `${pin.u},${pin.v}` : '', cut ?? '',
   ].join('|');
   if (key === renderer.frameKey) return false;
   renderer.frameKey = key;
@@ -726,7 +729,7 @@ export function rendererDrawFrame(renderer) {
   return true;
 }
 
-function drawSurface({ gl, programs, params, view, mesh, displayTexture, resolution, maxValue, colourLow, colourHigh, cursor, pin }) {
+function drawSurface({ gl, programs, params, view, mesh, displayTexture, resolution, maxValue, colourLow, colourHigh, cursor, pin, cut }) {
   const { handle, uniforms } = programs.surface;
   gl.useProgram(handle);
   gl.activeTexture(gl.TEXTURE0);
@@ -757,6 +760,7 @@ function drawSurface({ gl, programs, params, view, mesh, displayTexture, resolut
   gl.uniform1i(uniforms.uMode, params.mode);
   gl.uniform3f(uniforms.uCursor, cursor?.u ?? 0, cursor?.v ?? 0, cursor ? 1 : 0);
   gl.uniform3f(uniforms.uPin, pin?.u ?? 0, pin?.v ?? 0, pin ? 1 : 0);
+  gl.uniform2f(uniforms.uCut, cut ?? 0, cut == null ? 0 : 1);
   gl.bindVertexArray(mesh.vertexArray);
   gl.drawElements(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0);
   gl.bindVertexArray(null);

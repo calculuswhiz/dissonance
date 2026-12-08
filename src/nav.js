@@ -1,4 +1,4 @@
-// The top bar (about, panel tabs, show / hide 3D, help) and each panel's section links: jump to a
+// The top bar (about, panel tabs, show / hide the landscape, stop, help) and each panel's section links: jump to a
 // section (scrolling its panel), flash it, and mark the links whose sections are on screen.
 
 const links = [...document.querySelectorAll('.panel-nav a')];
@@ -40,12 +40,45 @@ viewButton.addEventListener('click', () => {
 });
 viewPanel.querySelector('.view-close').addEventListener('click', () => setView(false));
 
+// The Dyad curve docks under the landscape while the landscape is on screen beside the panels
+// with height to spare. Otherwise it is in the Timbre panel: on phones (where the landscape is a
+// tab of its own), phones on their side (the panel is beside the landscape anyway) and with the
+// 3D hidden. Docked, it can be folded down to its title and Root slider.
+const tabbed = matchMedia('(max-width: 620px)');
+const short = matchMedia('(max-height: 540px)');
+const curveSection = document.getElementById('sec-curve');
+const curveHome = document.createComment(' the Dyad curve, while it is not docked ');
+curveSection.before(curveHome);
+const dock = document.getElementById('dock');
+function placeCurve() {
+  const docked = !tabbed.matches && !short.matches && !document.body.classList.contains('stage-hidden');
+  document.body.classList.toggle('curve-docked', docked);
+  if (docked === (curveSection.parentElement === dock)) return;
+  if (docked) dock.append(curveSection);
+  else curveHome.after(curveSection);
+}
+tabbed.addEventListener('change', placeCurve);
+short.addEventListener('change', placeCurve);
+const foldButton = document.getElementById('curve-fold');
+function setCurveFolded(folded) {
+  curveSection.classList.toggle('folded', folded);
+  foldButton.setAttribute('aria-expanded', !folded);
+  foldButton.setAttribute('aria-label', folded ? 'Show the dyad curve' : 'Fold the dyad curve away');
+  localStorage.setItem('curveFolded', folded ? '1' : '');
+}
+setCurveFolded(!!localStorage.getItem('curveFolded'));
+foldButton.addEventListener('click', () => {
+  setCurveFolded(!curveSection.classList.contains('folded'));
+  foldButton.blur(); // keep Space/Enter shortcuts going to the app
+});
+
 // Show / hide the 3D landscape (side-by-side layouts). main.js skips drawing it while
 // its canvas has no size, whether hidden this way or by the tabs below.
 const stageButton = document.getElementById('stage-btn');
 function setStage(shown) {
   document.body.classList.toggle('stage-hidden', !shown);
-  document.getElementById('stage-label').textContent = shown ? 'Hide 3D' : 'Show 3D';
+  placeCurve();
+  document.getElementById('stage-label').textContent = shown ? 'Hide landscape' : 'Show landscape';
   stageButton.setAttribute('aria-pressed', shown);
   localStorage.setItem('stageHidden', shown ? '' : '1');
 }
@@ -59,7 +92,6 @@ stageButton.addEventListener('click', () => {
 // CSS switches layout at the same width). The open tab is remembered. Middle widths (a
 // tablet, a phone on its side) show one panel beside the landscape: the last panel tab
 // picked, marked .side-panel; there the Landscape tab is hidden and L shows or hides the 3D.
-const tabbed = matchMedia('(max-width: 620px)');
 const sideBySide = matchMedia('(min-width: 621px) and (max-width: 980px)');
 const tabs = [...document.querySelectorAll('.nav-tabs [role=tab]')];
 let currentTab = null;

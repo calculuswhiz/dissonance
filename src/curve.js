@@ -7,8 +7,32 @@
 // - dyadCurveUpdate / dyadCurveSetMarkers: act on a curve
 
 import { chordDissonance, approxRatio, JUST } from './dissonance.js';
+import { COLOURS, colourAlpha } from './colours.js';
 
 export const DYAD_SAMPLES = 900; // samples across the range
+
+// what each part of the plot is drawn in
+const PAINT = {
+  octaveLine: colourAlpha(COLOURS.axis, 0.3),
+  semitoneLine: colourAlpha(COLOURS.axis, 0.1),
+  axisNumber: colourAlpha(COLOURS.axis, 0.6),
+  justTick: colourAlpha(COLOURS.gold, 0.55),
+  // under the curve: warm where rough, fading to mint where smooth
+  fillRough: colourAlpha(COLOURS.warm, 0.35),
+  fillMiddle: colourAlpha(COLOURS.violet, 0.18),
+  fillSmooth: colourAlpha(COLOURS.mint, 0.06),
+  curve: colourAlpha(COLOURS.text),
+  minimum: colourAlpha(COLOURS.gold),
+  label: colourAlpha(COLOURS.gold), // a minimum's ratio
+  labelUnnamed: colourAlpha(COLOURS.text, 0.6), // a minimum with no simple ratio: its cents
+  labelHovered: colourAlpha(COLOURS.white),
+  labelFlashed: colourAlpha(COLOURS.bg), // on the flash's gold
+  labelBackHovered: colourAlpha(COLOURS.gold, 0.2),
+  labelBackFlashed: colourAlpha(COLOURS.gold, 0.55),
+  leader: colourAlpha(COLOURS.gold, 0.25), // from a label down to its minimum
+  leaderLit: colourAlpha(COLOURS.gold, 0.8),
+  hoverDot: colourAlpha(COLOURS.white),
+};
 
 // Roughness of root + upper note for upper notes 0…range cents above, normalised to its
 // maximum, into `values` (length DYAD_SAMPLES). `roughness`, if given, holds those raw values already
@@ -59,18 +83,18 @@ export function dyadCurveDraw(context, { width, height }, { values, range, minim
   const step = range > 1300 ? 200 : 100;
   for (let cents = 0; cents <= range + 1; cents += 100) {
     const x = Math.round(xOf(cents)) + 0.5;
-    context.strokeStyle = cents % 1200 === 0 ? 'rgba(160,170,195,0.3)' : 'rgba(160,170,195,0.1)';
+    context.strokeStyle = cents % 1200 === 0 ? PAINT.octaveLine : PAINT.semitoneLine;
     context.beginPath();
     context.moveTo(x, top - 6);
     context.lineTo(x, bottom);
     context.stroke();
     if (cents % step === 0) {
-      context.fillStyle = 'rgba(160,172,196,0.6)';
+      context.fillStyle = PAINT.axisNumber;
       context.fillText(cents / 100, x, height - 5);
     }
   }
   // JI ticks
-  context.strokeStyle = 'rgba(255,209,107,0.55)';
+  context.strokeStyle = PAINT.justTick;
   for (const justInterval of JUST) {
     if (justInterval.cents > range) continue;
     const x = xOf(justInterval.cents);
@@ -82,9 +106,9 @@ export function dyadCurveDraw(context, { width, height }, { values, range, minim
 
   // filled curve
   const gradient = context.createLinearGradient(0, top, 0, bottom);
-  gradient.addColorStop(0, 'rgba(255,140,90,0.35)');
-  gradient.addColorStop(0.6, 'rgba(120,80,190,0.18)');
-  gradient.addColorStop(1, 'rgba(107,246,214,0.06)');
+  gradient.addColorStop(0, PAINT.fillRough);
+  gradient.addColorStop(0.6, PAINT.fillMiddle);
+  gradient.addColorStop(1, PAINT.fillSmooth);
   context.beginPath();
   context.moveTo(xOf(0), bottom);
   for (let i = 0; i < DYAD_SAMPLES; i++) context.lineTo(xOf((i / (DYAD_SAMPLES - 1)) * range), yOf(values[i]));
@@ -97,7 +121,7 @@ export function dyadCurveDraw(context, { width, height }, { values, range, minim
     const x = xOf((i / (DYAD_SAMPLES - 1)) * range), y = yOf(values[i]);
     i ? context.lineTo(x, y) : context.moveTo(x, y);
   }
-  context.strokeStyle = '#dfe4ef';
+  context.strokeStyle = PAINT.curve;
   context.lineWidth = 1.25;
   context.stroke();
   context.lineWidth = 1;
@@ -107,7 +131,7 @@ export function dyadCurveDraw(context, { width, height }, { values, range, minim
   const hits = [];
   for (const minimum of [...minima].sort((a, b) => b.depth - a.depth)) {
     const x = xOf(minimum.cents), y = yOf(minimum.value);
-    context.fillStyle = '#ffd16b';
+    context.fillStyle = PAINT.minimum;
     context.beginPath();
     context.arc(x, y, 2.5, 0, Math.PI * 2);
     context.fill();
@@ -122,20 +146,20 @@ export function dyadCurveDraw(context, { width, height }, { values, range, minim
     const box = { minimum, x0: labelX - labelWidth / 2 - 2, x1: labelX + labelWidth / 2 + 2, y0: labelY - 10, y1: labelY + 3 };
     hits.push(box);
     if (hovered || lit) {
-      context.fillStyle = lit ? 'rgba(255,209,107,0.55)' : 'rgba(255,209,107,0.2)';
+      context.fillStyle = lit ? PAINT.labelBackFlashed : PAINT.labelBackHovered;
       context.beginPath();
       context.roundRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, 3);
       context.fill();
     }
-    context.fillStyle = lit ? '#090b0f' : hovered ? '#fff' : minimum.ratio ? '#ffd16b' : 'rgba(220,225,235,0.6)';
+    context.fillStyle = lit ? PAINT.labelFlashed : hovered ? PAINT.labelHovered : minimum.ratio ? PAINT.label : PAINT.labelUnnamed;
     context.fillText(label, labelX, labelY);
-    context.strokeStyle = hovered || lit ? 'rgba(255,209,107,0.8)' : 'rgba(255,209,107,0.25)';
+    context.strokeStyle = hovered || lit ? PAINT.leaderLit : PAINT.leader;
     context.beginPath();
     context.moveTo(x + 0.5, labelY + 3);
     context.lineTo(x + 0.5, y - 4);
     context.stroke();
     if (hovered || lit) {
-      context.fillStyle = '#ffd16b';
+      context.fillStyle = PAINT.minimum;
       context.beginPath();
       context.arc(x, y, 4, 0, Math.PI * 2);
       context.fill();
@@ -161,7 +185,7 @@ export function dyadCurveDraw(context, { width, height }, { values, range, minim
 
   if (hover != null) {
     const i = Math.round((hover / range) * (DYAD_SAMPLES - 1));
-    context.fillStyle = '#fff';
+    context.fillStyle = PAINT.hoverDot;
     context.beginPath();
     context.arc(xOf(hover), yOf(values[i]), 3, 0, Math.PI * 2);
     context.fill();

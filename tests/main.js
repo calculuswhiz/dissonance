@@ -9,6 +9,7 @@ import './controls.test.js';
 import './presets.test.js';
 import './layout.test.js';
 import './landscape.test.js';
+import './valleys.test.js';
 
 const $ = (id) => document.getElementById(id);
 const parameters = new URLSearchParams(location.search);

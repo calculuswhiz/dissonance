@@ -8,12 +8,24 @@
 // - envelopeViewUpdate: per-frame update of a view, redrawing only when something changed
 
 import { synthDecayTau, synthHeldLevel, SYNTH_CLICK_HOLD } from './audio.js';
+import { COLOURS, colourAlpha, colourMix } from './colours.js';
 
-const MINT = [107, 246, 214];
-const AMBER = [255, 177, 90];
 const MAX_LINES = 10;
 
-const mixRGB = (from, to, amount) => from.map((channel, i) => Math.round(channel + (to[i] - channel) * amount));
+// what each part of the graph is drawn in (each partial's line is mint → amber, low → high)
+const PAINT = {
+  gridLine: colourAlpha(COLOURS.grid, 0.12),
+  timeNumber: colourAlpha(COLOURS.axis, 0.6),
+  levelNumber: colourAlpha(COLOURS.axis, 0.5),
+  referenceLine: colourAlpha(COLOURS.grid, 0.25), // the −60 dB floor and the volume level
+  fillTop: colourAlpha(COLOURS.mint, 0.28), // under the summed envelope
+  fillBottom: colourAlpha(COLOURS.mint, 0.02),
+  total: colourAlpha(COLOURS.text), // the summed envelope
+  markLine: colourAlpha(COLOURS.gold, 0.55), // attack end, release, −60 dB
+  markLabel: colourAlpha(COLOURS.gold),
+  playhead: colourAlpha(COLOURS.white, 0.7),
+  playheadDot: colourAlpha(COLOURS.white),
+};
 
 // When a clicked note is released, in seconds from its start (never during the attack).
 const releaseTimeOf = ({ attack }) => Math.max(attack, SYNTH_CLICK_HOLD);
@@ -74,28 +86,28 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
   context.textAlign = 'center';
   for (let time = 0; time <= duration + 1e-6; time += step) {
     const x = Math.round(xOf(time)) + 0.5;
-    context.strokeStyle = 'rgba(140,150,175,0.12)';
+    context.strokeStyle = PAINT.gridLine;
     context.beginPath();
     context.moveTo(x, top);
     context.lineTo(x, bottom);
     context.stroke();
-    context.fillStyle = 'rgba(160,172,196,0.6)';
+    context.fillStyle = PAINT.timeNumber;
     context.fillText(step < 1 ? `${+time.toFixed(1)}s` : `${time}s`, Math.min(right - 10, Math.max(left + 8, x)), height - 3);
   }
   // level grid every 20 dB
   context.textAlign = 'right';
   for (const decibels of [-20, -40]) {
     const y = Math.round(yOf(Math.pow(10, decibels / 20))) + 0.5;
-    context.strokeStyle = 'rgba(140,150,175,0.12)';
+    context.strokeStyle = PAINT.gridLine;
     context.beginPath();
     context.moveTo(left, y);
     context.lineTo(right, y);
     context.stroke();
-    context.fillStyle = 'rgba(160,172,196,0.5)';
+    context.fillStyle = PAINT.levelNumber;
     context.fillText(`${decibels} dB`, right, y - 2);
   }
   // floor and volume reference lines
-  context.strokeStyle = 'rgba(140,150,175,0.25)';
+  context.strokeStyle = PAINT.referenceLine;
   context.beginPath();
   context.moveTo(left, bottom + 0.5);
   context.lineTo(right, bottom + 0.5);
@@ -117,8 +129,8 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
   // total envelope (filled)
   const total = (time) => parts.reduce((level, partial) => level + partial.amp * envelopeAmp(params, time, partial.ratio), 0);
   const gradient = context.createLinearGradient(0, top, 0, bottom);
-  gradient.addColorStop(0, 'rgba(107,246,214,0.28)');
-  gradient.addColorStop(1, 'rgba(107,246,214,0.02)');
+  gradient.addColorStop(0, PAINT.fillTop);
+  gradient.addColorStop(1, PAINT.fillBottom);
   context.beginPath();
   context.moveTo(xOf(0), bottom);
   for (let i = 0; i <= samples; i++) {
@@ -139,8 +151,7 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
   const maxRatio = Math.max(...shown.map((partial) => partial.ratio), 1.0001);
   for (const partial of shown) {
     const blend = Math.log(partial.ratio) / Math.log(maxRatio);
-    const [red, green, blue] = mixRGB(MINT, AMBER, Math.max(0, Math.min(1, blend)));
-    context.strokeStyle = `rgba(${red},${green},${blue},0.8)`;
+    context.strokeStyle = colourAlpha(colourMix(COLOURS.mint, COLOURS.amber, Math.max(0, Math.min(1, blend))), 0.8);
     context.beginPath();
     for (let i = 0; i <= samples; i++) {
       const time = (i / samples) * duration;
@@ -150,7 +161,7 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
     context.stroke();
   }
   // summed envelope outline
-  context.strokeStyle = '#dfe4ef';
+  context.strokeStyle = PAINT.total;
   context.lineWidth = 1.25;
   context.beginPath();
   for (let i = 0; i <= samples; i++) {
@@ -164,14 +175,14 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
   // attack end, release and the fundamental's −60 dB point
   const mark = (time, label, align) => {
     const x = Math.round(xOf(time)) + 0.5;
-    context.strokeStyle = 'rgba(255,209,107,0.55)';
+    context.strokeStyle = PAINT.markLine;
     context.setLineDash([3, 3]);
     context.beginPath();
     context.moveTo(x, top - 2);
     context.lineTo(x, bottom);
     context.stroke();
     context.setLineDash([]);
-    context.fillStyle = '#ffd16b';
+    context.fillStyle = PAINT.markLabel;
     // a label that would run off the edge goes on the mark's other side
     const labelWidth = context.measureText(label).width;
     if (align === 'left' && x + 3 + labelWidth > width) align = 'right';
@@ -191,12 +202,12 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
     const time = envelopeHeadTime(params, head, now);
     if (time < 0 || time > duration) continue;
     const x = xOf(time);
-    context.strokeStyle = 'rgba(255,255,255,0.7)';
+    context.strokeStyle = PAINT.playhead;
     context.beginPath();
     context.moveTo(x, top);
     context.lineTo(x, bottom);
     context.stroke();
-    context.fillStyle = '#fff';
+    context.fillStyle = PAINT.playheadDot;
     context.beginPath();
     context.arc(x, yOf(total(time)), 3, 0, Math.PI * 2);
     context.fill();

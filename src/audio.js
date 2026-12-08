@@ -59,7 +59,7 @@ export function createSynth() {
     reverb: null, // { convolver, wet, into: the node the wet signal joins }
     notes: new Set(), // notes still sounding or scheduled, for synthStopAll
     timbre: null,
-    drone: null, // { gain, voices: [[{ oscillator, gain, ratio, amp }]], frequencies }
+    drone: null, // { output, voices: [[{ oscillator, fader, ratio, amp }]], frequencies }
     waves: new Map(), // phase -> PeriodicWave (belongs to the context)
     renew: false, // remake the audio graph at the next wake (see synthRenew)
   };
@@ -157,15 +157,15 @@ export function synthSetTimbre(synth, timbre) {
   const { list, sum } = synthPartials(timbre);
   const now = synth.context.currentTime;
   const nyquist = synth.context.sampleRate * 0.45;
-  drone.gain.gain.setTargetAtTime(0.3 / Math.pow(drone.frequencies.length, 0.6) / sum, now, 0.03);
-  drone.frequencies.forEach((frequency, noteIndex) =>
-    drone.voices[noteIndex].forEach((voice, i) => {
+  drone.output.gain.setTargetAtTime(0.3 / Math.pow(drone.frequencies.length, 0.6) / sum, now, 0.03);
+  for (const [noteIndex, frequency] of drone.frequencies.entries()) {
+    for (const [i, voice] of drone.voices[noteIndex].entries()) {
       voice.ratio = list[i].r;
       voice.amp = list[i].a;
       voice.oscillator.frequency.setTargetAtTime(Math.min(frequency * voice.ratio, nyquist), now, 0.02);
-      voice.gain.gain.setTargetAtTime(frequency * voice.ratio < nyquist ? voice.amp : 0, now, 0.02);
-    })
-  );
+      voice.fader.gain.setTargetAtTime(frequency * voice.ratio < nyquist ? voice.amp : 0, now, 0.02);
+    }
+  }
 }
 
 // Start notes that rise through the attack, then fall with the decay towards the sustain level
@@ -196,7 +196,7 @@ export function synthNoteOn(synth, frequencies, stagger = 0, only = null) {
     released: false,
     stopped: false,
   };
-  frequencies.forEach((frequency, noteIndex) => {
+  for (const [noteIndex, frequency] of frequencies.entries()) {
     const noteStart = startTime + noteIndex * stagger;
     const output = context.createGain();
     output.gain.value = level;
@@ -206,17 +206,17 @@ export function synthNoteOn(synth, frequencies, stagger = 0, only = null) {
       const partialFrequency = frequency * ratio;
       if (partialFrequency > nyquist || partialFrequency < 15) continue;
       const oscillator = makeOscillator(synth, partialFrequency, phase);
-      const gain = context.createGain();
+      const fader = context.createGain(); // this partial's own level, under the note's output
       const decayTau = synthDecayTau(params, ratio);
-      gain.gain.setValueAtTime(0, noteStart);
-      gain.gain.linearRampToValueAtTime(amp, noteStart + attack);
-      if (sustain < 1) gain.gain.setTargetAtTime(amp * sustain, noteStart + attack, decayTau);
-      oscillator.connect(gain).connect(output);
+      fader.gain.setValueAtTime(0, noteStart);
+      fader.gain.linearRampToValueAtTime(amp, noteStart + attack);
+      if (sustain < 1) fader.gain.setTargetAtTime(amp * sustain, noteStart + attack, decayTau);
+      oscillator.connect(fader).connect(output);
       oscillator.start(noteStart);
-      partials.push({ oscillator, gain, amp, decayTau, releaseTau: synthDecayTau({ decay: params.release, damping: params.damping }, ratio) });
+      partials.push({ oscillator, fader, amp, decayTau, releaseTau: synthDecayTau({ decay: params.release, damping: params.damping }, ratio) });
     }
     note.voices.push({ output, start: noteStart, peak: noteStart + attack, partials });
-  });
+  }
   synth.notes.add(note);
   synth.onNote?.(note);
   return note;
@@ -230,10 +230,10 @@ function releaseVoice(synth, note, voiceIndex, time) {
   const releaseTime = Math.max(time, now, peak + 0.001); // just after the peak, so the attack ramp survives the cancel
   note.releases[voiceIndex] = performance.now() + (releaseTime - now) * 1000;
   let end = releaseTime;
-  for (const { oscillator, gain, amp, decayTau, releaseTau } of partials) {
-    gain.gain.cancelScheduledValues(releaseTime);
-    gain.gain.setValueAtTime(amp * synthHeldLevel(note.params, releaseTime - start, decayTau), releaseTime);
-    gain.gain.setTargetAtTime(0, releaseTime, releaseTau);
+  for (const { oscillator, fader, amp, decayTau, releaseTau } of partials) {
+    fader.gain.cancelScheduledValues(releaseTime);
+    fader.gain.setValueAtTime(amp * synthHeldLevel(note.params, releaseTime - start, decayTau), releaseTime);
+    fader.gain.setTargetAtTime(0, releaseTime, releaseTau);
     const stop = releaseTime + releaseTau * 7 + 0.05;
     oscillator.stop(stop);
     end = Math.max(end, stop);
@@ -252,7 +252,7 @@ export function synthNoteOff(synth, note, minimumHold = 0) {
   if (!note || note.released) return;
   note.released = true;
   if (note.context.state === 'closed') return; // its context was replaced; nothing left to fade
-  note.voices.forEach((voice, voiceIndex) => releaseVoice(synth, note, voiceIndex, voice.start + minimumHold));
+  for (const [voiceIndex, voice] of note.voices.entries()) releaseVoice(synth, note, voiceIndex, voice.start + minimumHold);
 }
 
 // A click: each note is held for SYNTH_CLICK_HOLD seconds from its own start, then released.
@@ -300,22 +300,22 @@ export function synthStartDrone(synth, frequencies) {
   if (synth.drone) synthStopDrone(synth);
   const { list, sum } = synthPartials(synth.timbre);
   const nyquist = context.sampleRate * 0.45;
-  const gain = context.createGain();
+  const output = context.createGain();
   const level = 0.3 / Math.pow(frequencies.length, 0.6) / sum;
-  gain.gain.setValueAtTime(0, now);
-  gain.gain.linearRampToValueAtTime(level, now + 0.12);
-  gain.connect(bus);
+  output.gain.setValueAtTime(0, now);
+  output.gain.linearRampToValueAtTime(level, now + 0.12);
+  output.connect(bus);
   const voices = frequencies.map((frequency) =>
     list.map(({ r: ratio, a: amp, ph: phase }) => {
       const oscillator = makeOscillator(synth, Math.min(frequency * ratio, nyquist), phase); // muted above Nyquist; clamped so the browser doesn't warn
-      const partialGain = context.createGain();
-      partialGain.gain.value = frequency * ratio < nyquist ? amp : 0;
-      oscillator.connect(partialGain).connect(gain);
+      const fader = context.createGain();
+      fader.gain.value = frequency * ratio < nyquist ? amp : 0;
+      oscillator.connect(fader).connect(output);
       oscillator.start(now);
-      return { oscillator, gain: partialGain, ratio, amp };
+      return { oscillator, fader, ratio, amp };
     })
   );
-  synth.drone = { gain, voices, frequencies: frequencies.slice() };
+  synth.drone = { output, voices, frequencies: frequencies.slice() };
 }
 
 // Glide a sounding drone to new note frequencies (restarting it if the note count changed).
@@ -327,12 +327,12 @@ export function synthRetuneDrone(synth, frequencies) {
   const now = synth.context.currentTime;
   const nyquist = synth.context.sampleRate * 0.45;
   drone.frequencies = frequencies.slice();
-  frequencies.forEach((frequency, noteIndex) =>
-    drone.voices[noteIndex].forEach(({ oscillator, gain: partialGain, ratio, amp }) => {
+  for (const [noteIndex, frequency] of frequencies.entries()) {
+    for (const { oscillator, fader, ratio, amp } of drone.voices[noteIndex]) {
       oscillator.frequency.setTargetAtTime(Math.min(frequency * ratio, nyquist), now, 0.035);
-      partialGain.gain.setTargetAtTime(frequency * ratio < nyquist ? amp : 0, now, 0.02);
-    })
-  );
+      fader.gain.setTargetAtTime(frequency * ratio < nyquist ? amp : 0, now, 0.02);
+    }
+  }
 }
 
 // fade: seconds to fade out over.
@@ -341,9 +341,9 @@ export function synthStopDrone(synth, fade = 0.15) {
   if (!drone) return;
   synth.drone = null;
   const now = synth.context.currentTime;
-  drone.gain.gain.cancelScheduledValues(now);
-  drone.gain.gain.setValueAtTime(drone.gain.gain.value, now);
-  drone.gain.gain.linearRampToValueAtTime(0, now + fade);
-  drone.voices.flat().forEach(({ oscillator }) => oscillator.stop(now + fade + 0.05));
-  setTimeout(() => drone.gain.disconnect(), (fade + 0.25) * 1000);
+  drone.output.gain.cancelScheduledValues(now);
+  drone.output.gain.setValueAtTime(drone.output.gain.value, now);
+  drone.output.gain.linearRampToValueAtTime(0, now + fade);
+  for (const voices of drone.voices) for (const { oscillator } of voices) oscillator.stop(now + fade + 0.05);
+  setTimeout(() => drone.output.disconnect(), (fade + 0.25) * 1000);
 }

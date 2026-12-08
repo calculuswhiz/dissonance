@@ -17,7 +17,7 @@
       <button role="tab" data-panel="right" aria-controls="right" aria-selected="false" data-tip="The Harmony panel: the dyad curve, the readout and the chord tuner.">Harmony</button>
       <button role="tab" data-panel="stage" aria-controls="stage" aria-selected="false" data-tip="The 3D roughness landscape (L).">Landscape</button>
     </div>
-    <button id="stage-btn" class="nav-toggle" aria-pressed="true" data-tip="Show or hide the 3D landscape (L). Hiding it gives its space to the panels; the readout, tuner and dyad curve keep working."><span id="stage-label">Hide 3D</span><svg class="cube" viewBox="0 0 16 16" aria-hidden="true"><path class="cube-top" d="M8 1.75 14 5.25 8 8.75 2 5.25Z" /><path d="M8 1.75 14 5.25V10.75L8 14.25 2 10.75V5.25ZM2 5.25 8 8.75 14 5.25M8 8.75V14.25" /></svg></button>
+    <button id="stage-btn" class="nav-toggle" aria-pressed="true" data-tip="Show or hide the 3D landscape (L). Hiding it gives its space to the panels; the readout, tuner and dyad curve keep working."><span id="stage-label">Hide landscape</span><svg class="cube" viewBox="0 0 16 16" aria-hidden="true"><path class="cube-top" d="M8 1.75 14 5.25 8 8.75 2 5.25Z" /><path d="M8 1.75 14 5.25V10.75L8 14.25 2 10.75V5.25ZM2 5.25 8 8.75 14 5.25M8 8.75V14.25" /></svg></button>
     <button id="stop-btn" class="nav-stop" aria-label="Stop all sound" data-tip="Stop all sound now (S): notes held or still ringing, an arpeggio's notes still to come, the drone and the reverb's tail."><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1" /></svg><span class="nav-stop-label">Stop</span></button>
     <button id="help-btn" class="nav-help" aria-pressed="false" aria-label="Help mode: click anything to see what it does">?</button>
   </header>
@@ -91,7 +91,8 @@
 
         <section id="sec-curve">
           <h2>Dyad curve</h2>
-          <canvas id="curve" data-tip="Roughness of two notes as the interval above the root grows. Gold labels are local minima, named by the nearest simple ratio: click one to play exactly that interval. Clicking the curve plays the interval under the pointer (snapping to a nearby minimum)."></canvas>
+          <button id="curve-fold" class="fold" aria-expanded="true" aria-controls="curve" data-tip="Fold the curve away to give the landscape more room, or unfold it. The Root slider stays."><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg></button>
+          <canvas id="curve" data-tip="Roughness of two notes as the interval above the root grows. Gold labels are local minima, named by the nearest simple ratio: click one to play exactly that interval. Clicking the curve plays the interval under the pointer (snapping to a nearby minimum). On the Dyad × register landscape, the mint line across the surface is the slice this curve shows."></canvas>
           <label class="ctl" data-tip="Frequency of the lowest note. Roughness depends on register because the ear's critical bandwidth does, so the curve's valleys shift as the root moves. It also sets the pitch of every note played and the triad landscape; on the Dyad × register landscape it moves the pin to that root."><span>Root</span><input id="f0" type="range" min="0" max="1" step="0.001" data-wheel="0.020833333333" data-wheel-name="semitone" /><output id="f0-out"></output></label>
           <p class="note">Roughness of two notes against the root. Gold labels are local minima, named by the nearest simple ratio. Click a label, or anywhere on the curve, to play it.</p>
         </section>
@@ -119,46 +120,51 @@
     </section>
 
     <main id="stage">
-      <canvas id="gl" data-tip="Drag to orbit, scroll to zoom, click to pin and play a chord."></canvas>
-      <div id="labels"></div>
-      <div id="zoom" role="group" aria-label="Zoom">
-        <button id="zoom-in" aria-label="Zoom in" data-tip="Zoom in.">+</button>
-        <div class="zoom-track"><input id="zoom-slider" type="range" min="0" max="100" step="0.1" aria-label="Zoom" data-tip="Zoom: up moves the camera in, down backs it off. Scrolling over the landscape does the same; R resets the view." /></div>
-        <button id="zoom-out" aria-label="Zoom out" data-tip="Zoom out.">−</button>
-      </div>
-      <div id="topbar">
-        <div class="hud-left">
-          <div id="legend" data-tip="Surface colour: roughness relative to the rest of the landscape.">
-            <span>consonant</span><i></i><span>rough</span>
-          </div>
+      <div id="scene">
+        <canvas id="gl" data-tip="Drag to orbit, scroll to zoom, click to pin and play a chord."></canvas>
+        <div id="labels"></div>
+        <div id="zoom" role="group" aria-label="Zoom">
+          <button id="zoom-in" aria-label="Zoom in" data-tip="Zoom in.">+</button>
+          <div class="zoom-track"><input id="zoom-slider" type="range" min="0" max="100" step="0.1" aria-label="Zoom" data-tip="Zoom: up moves the camera in, down backs it off. Scrolling over the landscape does the same; R resets the view." /></div>
+          <button id="zoom-out" aria-label="Zoom out" data-tip="Zoom out.">−</button>
         </div>
-        <div class="hud-right">
-          <div class="hud-row">
-            <div class="seg" id="range">
-              <button data-range="1200" class="on" data-tip="Show intervals up to one octave (1200¢).">1 oct</button>
-              <button data-range="1900" data-tip="Show intervals up to an octave and a fifth (1900¢).">1 oct + 5th</button>
-              <button data-range="2400" data-tip="Show intervals up to two octaves (2400¢).">2 oct</button>
-            </div>
-            <div class="seg"><button id="view-btn" aria-expanded="false" aria-controls="view-panel" data-tip="Display options for the landscape: height, resolution, grid lines, contours and labels (V)."><svg class="sliders" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h12M2 11.5h12" /><circle cx="10.5" cy="4.5" r="1.8" /><circle cx="5.5" cy="11.5" r="1.8" /></svg>View</button></div>
-          </div>
-          <div id="view-panel" role="group" aria-label="Landscape view options" hidden>
-            <div class="view-head"><span>View</span><button class="view-close" aria-label="Close view options" data-tip="Close (Esc or V).">×</button></div>
-            <label class="ctl" data-tip="Vertical scale of the landscape."><span>Height</span><input id="scale" type="range" min="0.2" max="1.6" step="0.01" /><output id="scale-out"></output></label>
-            <label class="ctl" data-tip="Exponent applied to roughness before it becomes height. Below 1 lifts the valleys so small differences show; above 1 emphasises the peaks."><span>Height curve</span><input id="gamma" type="range" min="0.3" max="1.5" step="0.01" /><output id="gamma-out"></output></label>
-            <label class="ctl" data-tip="Grid size of the GPU computation. Higher is sharper but slower to update."><span>Resolution</span><input id="res" type="range" min="64" max="384" step="32" /><output id="res-out"></output></label>
-            <div class="toggles">
-              <label data-tip="Grid lines every 100¢ (12-tone equal temperament)."><input type="checkbox" id="t-tet" checked /> 12-TET grid</label>
-              <label data-tip="Gold lines at simple just-intonation ratios (6/5, 5/4, 3/2, …)."><input type="checkbox" id="t-ji" checked /> Just ratios</label>
-              <label data-tip="Iso-roughness contour lines on the surface."><input type="checkbox" id="t-contour" checked /> Contours</label>
-              <label data-tip="Label the deepest valleys with their nearest whole-number chord. Click a label to play it."><input type="checkbox" id="t-minima" checked /> Minima labels</label>
-              <label data-tip="Orthographic view: no perspective, so every cell and peak is drawn at the same scale wherever it sits, and grid lines stay parallel. Seen from straight above (drag down), the landscape becomes a flat map."><input type="checkbox" id="t-ortho" /> Orthographic</label>
-              <label hidden data-tip="Scale each register's row to its own maximum, so the shape at high pitches isn't dwarfed by the bass."><input type="checkbox" id="t-rows" checked /> Normalize per register</label>
+        <div id="topbar">
+          <div class="hud-left">
+            <div id="legend" data-tip="Surface colour: roughness relative to the rest of the landscape.">
+              <span>consonant</span><i></i><span>rough</span>
             </div>
           </div>
+          <div class="hud-right">
+            <div class="hud-row">
+              <div class="seg" id="range">
+                <button data-range="1200" class="on" data-tip="Show intervals up to one octave (1200¢).">1 oct</button>
+                <button data-range="1900" data-tip="Show intervals up to an octave and a fifth (1900¢).">1 oct + 5th</button>
+                <button data-range="2400" data-tip="Show intervals up to two octaves (2400¢).">2 oct</button>
+              </div>
+              <div class="seg"><button id="view-btn" aria-expanded="false" aria-controls="view-panel" data-tip="Display options for the landscape: height, resolution, grid lines, contours and labels (V)."><svg class="sliders" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h12M2 11.5h12" /><circle cx="10.5" cy="4.5" r="1.8" /><circle cx="5.5" cy="11.5" r="1.8" /></svg>View</button></div>
+            </div>
+            <div id="view-panel" role="group" aria-label="Landscape view options" hidden>
+              <div class="view-head"><span>View</span><button class="view-close" aria-label="Close view options" data-tip="Close (Esc or V).">×</button></div>
+              <label class="ctl" data-tip="Vertical scale of the landscape."><span>Height</span><input id="scale" type="range" min="0.2" max="1.6" step="0.01" /><output id="scale-out"></output></label>
+              <label class="ctl" data-tip="Exponent applied to roughness before it becomes height. Below 1 lifts the valleys so small differences show; above 1 emphasises the peaks."><span>Height curve</span><input id="gamma" type="range" min="0.3" max="1.5" step="0.01" /><output id="gamma-out"></output></label>
+              <label class="ctl" data-tip="Grid size of the GPU computation. Higher is sharper but slower to update."><span>Resolution</span><input id="res" type="range" min="64" max="384" step="32" /><output id="res-out"></output></label>
+              <div class="toggles">
+                <label data-tip="Grid lines every 100¢ (12-tone equal temperament)."><input type="checkbox" id="t-tet" checked /> 12-TET grid</label>
+                <label data-tip="Gold lines at simple just-intonation ratios (6/5, 5/4, 3/2, …)."><input type="checkbox" id="t-ji" checked /> Just ratios</label>
+                <label data-tip="Iso-roughness contour lines on the surface."><input type="checkbox" id="t-contour" checked /> Contours</label>
+                <label data-tip="Label the deepest valleys with their nearest whole-number chord. Click a label to play it."><input type="checkbox" id="t-minima" checked /> Minima labels</label>
+                <label data-tip="Orthographic view: no perspective, so every cell and peak is drawn at the same scale wherever it sits, and grid lines stay parallel. Seen from straight above (drag down), the landscape becomes a flat map."><input type="checkbox" id="t-ortho" /> Orthographic</label>
+                <label hidden data-tip="Scale each register's row to its own maximum, so the shape at high pitches isn't dwarfed by the bass."><input type="checkbox" id="t-rows" checked /> Normalize per register</label>
+              </div>
+            </div>
+          </div>
         </div>
+        <div id="hint">drag to orbit · scroll to zoom · click to play · <kbd>space</kbd> drone · <kbd>A</kbd> arpeggio · <kbd>←↑↓→</kbd> nudge · <kbd>R</kbd> reset view · <kbd>S</kbd> stop sound</div>
+        <div id="error" hidden></div>
       </div>
-      <div id="hint">drag to orbit · scroll to zoom · click to play · <kbd>space</kbd> drone · <kbd>A</kbd> arpeggio · <kbd>←↑↓→</kbd> nudge · <kbd>R</kbd> reset view · <kbd>S</kbd> stop sound</div>
-      <div id="error" hidden></div>
+      <!-- the Dyad curve docks here, under the landscape, while the landscape is on screen
+           beside the panels (nav.js moves it); otherwise it sits in the Timbre panel -->
+      <div id="dock" aria-label="Dyad curve"></div>
     </main>
 
     <section id="right" class="panel" aria-labelledby="right-title">

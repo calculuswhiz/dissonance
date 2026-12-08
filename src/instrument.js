@@ -14,11 +14,31 @@ import {
   MAX_PARTIALS, PRESETS, PRESET_GROUPS, applyPreset, baseRatio, partialRatio, centsOf,
 } from './dissonance.js';
 import { claimWheel } from './wheel.js';
+import { COLOURS, colourAlpha } from './colours.js';
 
-const MINT = '#6bf6d6';
-const AMBER = '#ffb15a';
-const MUTED = 'rgba(160,172,196,0.55)';
-const PICK = '#5aa9ff'; // the picked partial's bar, phase and spectrum stem: not mint, amber or white
+// what each part of the plots is drawn in; partials themselves are partialColour's
+const PAINT = {
+  ampGridLine: colourAlpha(COLOURS.grid, 0.12),
+  phaseGridLine: colourAlpha(COLOURS.grid, 0.1), // ±90°
+  phaseZeroLine: colourAlpha(COLOURS.grid, 0.3),
+  harmonicLine: colourAlpha(COLOURS.grid, 0.1), // the spectrum's whole-number ratios
+  octaveLine: colourAlpha(COLOURS.grid, 0.25), // … that are powers of two
+  baseLine: colourAlpha(COLOURS.grid, 0.3), // the spectrum's axis
+  zeroLine: colourAlpha(COLOURS.grid, 0.25), // the waveform's
+  periodTick: colourAlpha(COLOURS.bright, 0.35),
+  labelBack: colourAlpha(COLOURS.panel2, 0.75), // behind axis labels, over the bars
+  labelText: colourAlpha(COLOURS.axis, 0.6),
+  axisNumber: colourAlpha(COLOURS.axis, 0.55), // partial and harmonic numbers
+  axisNumberLit: colourAlpha(COLOURS.white), // … of the hovered or picked partial
+  columnHovered: colourAlpha(COLOURS.white, 0.05),
+  columnPicked: colourAlpha(COLOURS.white, 0.03),
+  readout: colourAlpha(COLOURS.bright), // the hovered partial's numbers
+  handleHovered: colourAlpha(COLOURS.white),
+  fundamental: colourAlpha(COLOURS.axis, 0.45), // the waveform's fundamental alone
+  waveFillEdge: colourAlpha(COLOURS.mint, 0.22),
+  waveFillMiddle: colourAlpha(COLOURS.mint, 0.02),
+  wave: colourAlpha(COLOURS.mint),
+};
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 const SILENT = 0.002; // below this a partial is left out of the timbre
 const DB_FLOOR = -54; // bottom of the dB scale (≈ SILENT)
@@ -38,7 +58,8 @@ export const instrumentWrapPhase = (degrees) => {
   return wrapped === -180 ? 180 : wrapped;
 };
 const offHarmonic = (ratio) => centsOf(ratio / Math.max(1, Math.round(ratio)));
-const colourOf = (ratio) => (Math.abs(offHarmonic(ratio)) > 8 ? AMBER : MINT);
+// a partial's colour: blue when picked, amber when more than 8¢ off a harmonic, mint otherwise
+const partialColour = (ratio, picked) => (picked ? COLOURS.pick : Math.abs(offHarmonic(ratio)) > 8 ? COLOURS.amber : COLOURS.mint);
 const pointerDistance = (from, to) => Math.hypot(from.clientX - to.clientX, from.clientY - to.clientY);
 
 // One wheel event → -1, 0 or +1 steps (up / away = +1), accumulating trackpad deltas.
@@ -67,9 +88,9 @@ function setupCanvas(canvas) {
 function label(context, text, x, y) {
   const textWidth = context.measureText(text).width;
   const left = context.textAlign === 'left' ? x : x - textWidth;
-  context.fillStyle = 'rgba(20,24,33,0.75)';
+  context.fillStyle = PAINT.labelBack;
   context.fillRect(left - 2, y - 8, textWidth + 3, 10);
-  context.fillStyle = 'rgba(160,172,196,0.6)';
+  context.fillStyle = PAINT.labelText;
   context.fillText(text, x, y);
 }
 
@@ -131,7 +152,7 @@ export function instrumentDrawAmp(context, { width, height }, { inst, scale, hov
   grid.push([1, '']);
   for (const [fraction, text] of grid) {
     const y = Math.round(bottom - fraction * plotHeight) + 0.5;
-    context.strokeStyle = 'rgba(140,150,175,0.12)';
+    context.strokeStyle = PAINT.ampGridLine;
     context.beginPath();
     context.moveTo(0, y);
     context.lineTo(width, y);
@@ -142,21 +163,21 @@ export function instrumentDrawAmp(context, { width, height }, { inst, scale, hov
   for (let k = 1; k <= count; k++) {
     const amp = inst.amps[k - 1];
     const hovered = hover === k - 1, picked = selected === k - 1;
-    const colour = picked ? PICK : colourOf(partialRatio(k, inst));
+    const colour = partialColour(partialRatio(k, inst), picked);
     const x = (k - 1) * columnWidth;
     if (hovered || picked) {
-      context.fillStyle = hovered ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.03)';
+      context.fillStyle = hovered ? PAINT.columnHovered : PAINT.columnPicked;
       context.fillRect(x, top, columnWidth, plotHeight);
     }
     const barHeight = Math.max(instrumentAmpToUnit(amp, scale) * plotHeight, 0);
     const gradient = context.createLinearGradient(0, bottom - barHeight, 0, bottom);
-    gradient.addColorStop(0, colour);
-    gradient.addColorStop(1, colour + '33');
+    gradient.addColorStop(0, colourAlpha(colour));
+    gradient.addColorStop(1, colourAlpha(colour, 0.2));
     context.fillStyle = gradient;
     const { barX, barWidth } = barOf(x, columnWidth);
     context.fillRect(barX, bottom - barHeight, barWidth, barHeight);
     if (columnWidth > 17 || k === 1 || k % 4 === 0) {
-      context.fillStyle = hovered || picked ? '#fff' : MUTED;
+      context.fillStyle = hovered || picked ? PAINT.axisNumberLit : PAINT.axisNumber;
       context.font = `10px ${MONO}`;
       context.textAlign = 'center';
       context.fillText(k, x + columnWidth / 2, height - 4);
@@ -165,7 +186,7 @@ export function instrumentDrawAmp(context, { width, height }, { inst, scale, hov
   if (hover >= 0 && hover < count) {
     const k = hover + 1;
     const amp = inst.amps[k - 1];
-    context.fillStyle = '#e9ecf3';
+    context.fillStyle = PAINT.readout;
     context.font = `11px ${MONO}`;
     context.textAlign = 'left';
     const level = amp < SILENT ? 'silent' : `amp ${amp.toFixed(3)}  ${toDb(amp).toFixed(1)} dB`;
@@ -180,7 +201,7 @@ export function instrumentDrawPhase(context, { width, height }, { inst, hover, s
   const padding = PHASE_PAD, plotHeight = height - 2 * padding, middle = padding + plotHeight / 2;
   const yOf = (degrees) => padding + (1 - (degrees + 180) / 360) * plotHeight;
   for (const degrees of [-90, 0, 90]) {
-    context.strokeStyle = degrees ? 'rgba(140,150,175,0.1)' : 'rgba(140,150,175,0.3)';
+    context.strokeStyle = degrees ? PAINT.phaseGridLine : PAINT.phaseZeroLine;
     const y = Math.round(yOf(degrees)) + 0.5;
     context.beginPath();
     context.moveTo(0, y);
@@ -191,18 +212,18 @@ export function instrumentDrawPhase(context, { width, height }, { inst, hover, s
   for (let i = 0; i < count; i++) {
     const degrees = instrumentWrapPhase(inst.phase[i] / DEG);
     const hovered = hover === i, picked = selected === i;
-    const colour = picked ? PICK : colourOf(partialRatio(i + 1, inst));
+    const colour = partialColour(partialRatio(i + 1, inst), picked);
     const x = i * columnWidth;
     if (hovered || picked) {
-      context.fillStyle = hovered ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.03)';
+      context.fillStyle = hovered ? PAINT.columnHovered : PAINT.columnPicked;
       context.fillRect(x, padding, columnWidth, plotHeight);
     }
     context.globalAlpha = inst.amps[i] >= SILENT ? 1 : 0.3;
     const { barX, barWidth } = barOf(x, columnWidth);
     const y = yOf(degrees);
-    context.fillStyle = colour + '66';
+    context.fillStyle = colourAlpha(colour, 0.4);
     context.fillRect(barX, Math.min(y, middle), barWidth, Math.abs(y - middle));
-    context.fillStyle = colour;
+    context.fillStyle = colourAlpha(colour);
     context.fillRect(barX, y - 1, barWidth, 2);
     context.globalAlpha = 1;
   }
@@ -217,7 +238,7 @@ export function instrumentDrawPhase(context, { width, height }, { inst, hover, s
     const isNear = (target) => Math.abs(degrees - target) < 0.05;
     const shape = isNear(0) ? 'sine' : isNear(90) ? 'cosine' : Math.abs(Math.abs(degrees) - 180) < 0.05 ? 'inverted' : isNear(-90) ? '−cosine' : '';
     const magnitude = Math.abs(degrees).toFixed(Number.isInteger(+degrees.toFixed(1)) ? 0 : 1);
-    context.fillStyle = '#e9ecf3';
+    context.fillStyle = PAINT.readout;
     context.font = `11px ${MONO}`;
     context.fillText(`partial ${hover + 1}  φ ${degrees >= 0 ? '+' : '−'}${magnitude}°${shape ? `  ${shape}` : ''}`, 2, 11);
   }
@@ -239,17 +260,17 @@ export function instrumentDrawSpectrum(context, { width, height }, { inst, range
     if (Math.log2(harmonic) < low) continue;
     const isPowerOfTwo = (harmonic & (harmonic - 1)) === 0;
     const x = Math.round(xOf(harmonic)) + 0.5;
-    context.strokeStyle = `rgba(140,150,175,${isPowerOfTwo ? 0.25 : 0.1})`;
+    context.strokeStyle = isPowerOfTwo ? PAINT.octaveLine : PAINT.harmonicLine;
     context.beginPath();
     context.moveTo(x, top);
     context.lineTo(x, bottom);
     context.stroke();
     if (isPowerOfTwo || (harmonic < 8 && harmonic !== 7)) {
-      context.fillStyle = MUTED;
+      context.fillStyle = PAINT.axisNumber;
       context.fillText(harmonic, x, height - 4);
     }
   }
-  context.strokeStyle = 'rgba(140,150,175,0.3)';
+  context.strokeStyle = PAINT.baseLine;
   context.beginPath();
   context.moveTo(0, bottom + 0.5);
   context.lineTo(width, bottom + 0.5);
@@ -260,8 +281,8 @@ export function instrumentDrawSpectrum(context, { width, height }, { inst, range
     const ratio = partialRatio(k, inst);
     const x = xOf(ratio), y = bottom - instrumentAmpToUnit(amp, scale) * plotHeight;
     const hovered = hover === k;
-    const colour = k - 1 === selected ? PICK : colourOf(ratio);
-    context.strokeStyle = colour;
+    const colour = partialColour(ratio, k - 1 === selected);
+    context.strokeStyle = colourAlpha(colour);
     context.globalAlpha = (amp > SILENT ? 1 : 0.35) * (hovered ? 1 : 0.8);
     context.lineWidth = hovered ? 2 : 1.5;
     context.beginPath();
@@ -269,7 +290,7 @@ export function instrumentDrawSpectrum(context, { width, height }, { inst, range
     context.lineTo(x, y);
     context.stroke();
     context.globalAlpha = 1;
-    context.fillStyle = hovered ? '#fff' : colour;
+    context.fillStyle = hovered ? PAINT.handleHovered : colourAlpha(colour);
     // wider than tall, so it reads as sliding sideways
     const handleWidth = hovered ? 12 : 9, handleHeight = hovered ? 5 : 4;
     context.beginPath();
@@ -293,7 +314,7 @@ export function instrumentDrawSpectrum(context, { width, height }, { inst, range
     const ratio = partialRatio(hover, inst);
     const nearestHarmonic = Math.max(1, Math.round(ratio));
     const offset = centsOf(ratio / nearestHarmonic);
-    context.fillStyle = '#e9ecf3';
+    context.fillStyle = PAINT.readout;
     context.textAlign = 'left';
     context.font = `11px ${MONO}`;
     context.fillText(`partial ${hover}  ×${ratio.toFixed(3)}  (${nearestHarmonic}${offset >= 0 ? '+' : '−'}${Math.abs(offset).toFixed(0)}¢)`, 2, 11);
@@ -325,12 +346,12 @@ export function instrumentDrawWave(context, { width, height }, { inst }) {
   const yOf = (y) => middle - (y / peak) * amplitude;
 
   // zero line and period ticks
-  context.strokeStyle = 'rgba(140,150,175,0.25)';
+  context.strokeStyle = PAINT.zeroLine;
   context.beginPath();
   context.moveTo(left, Math.round(middle) + 0.5);
   context.lineTo(right, Math.round(middle) + 0.5);
   context.stroke();
-  context.strokeStyle = 'rgba(230,234,242,0.35)';
+  context.strokeStyle = PAINT.periodTick;
   for (let period = 1; period < PERIODS; period++) {
     const x = Math.round(left + (period / PERIODS) * (right - left)) + 0.5;
     context.beginPath();
@@ -344,7 +365,7 @@ export function instrumentDrawWave(context, { width, height }, { inst }) {
   const fundamentalAmp = inst.amps[0] > SILENT ? inst.amps[0] : 0;
   if (fundamentalAmp && parts.length > 1) {
     const fundamentalRatio = partialRatio(1, inst);
-    context.strokeStyle = 'rgba(160,172,196,0.45)';
+    context.strokeStyle = PAINT.fundamental;
     context.setLineDash([2, 3]);
     context.beginPath();
     for (let i = 0; i <= samples; i++) {
@@ -356,9 +377,9 @@ export function instrumentDrawWave(context, { width, height }, { inst }) {
   }
   // the sum, filled towards zero
   const gradient = context.createLinearGradient(0, middle - amplitude, 0, middle + amplitude);
-  gradient.addColorStop(0, 'rgba(107,246,214,0.22)');
-  gradient.addColorStop(0.5, 'rgba(107,246,214,0.02)');
-  gradient.addColorStop(1, 'rgba(107,246,214,0.22)');
+  gradient.addColorStop(0, PAINT.waveFillEdge);
+  gradient.addColorStop(0.5, PAINT.waveFillMiddle);
+  gradient.addColorStop(1, PAINT.waveFillEdge);
   context.beginPath();
   context.moveTo(xOf(0), middle);
   for (let i = 0; i <= samples; i++) context.lineTo(xOf(i), yOf(values[i]));
@@ -368,7 +389,7 @@ export function instrumentDrawWave(context, { width, height }, { inst }) {
   context.fill();
   context.beginPath();
   for (let i = 0; i <= samples; i++) i ? context.lineTo(xOf(i), yOf(values[i])) : context.moveTo(xOf(i), yOf(values[i]));
-  context.strokeStyle = MINT;
+  context.strokeStyle = PAINT.wave;
   context.lineWidth = 1.25;
   context.stroke();
   context.lineWidth = 1;

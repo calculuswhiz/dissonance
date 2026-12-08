@@ -8,6 +8,8 @@ import {
 } from './audio.js';
 import { createInstrumentEditor, instrumentEditorSetF0 } from './instrument.js';
 import { createDyadCurve, dyadCurveUpdate, dyadCurveSetMarkers, DYAD_SAMPLES } from './curve.js';
+import { COLOURS, colourAlpha } from './colours.js';
+import { valleysFind } from './valleys.js';
 import {
   createTunerPad, tunerPadRecenter, tunerPadSetSpan, tunerPadFollowPin, tunerPadUpdate, tunerPadDraw, TRIADS, DYADS,
 } from './tuner.js';
@@ -329,30 +331,14 @@ function rebuildMinima() {
   if (state.mode !== 0 || !state.showMinima || !renderer.data) return;
   const resolution = renderer.resolution, field = renderer.data, max = renderer.maxValue;
   const radius = Math.max(3, Math.round(resolution / 36));
+  const axisAt = (i, j) => rendererAxisAt(renderer.params, i / (resolution - 1), j / (resolution - 1));
   const found = [];
-  for (let j = 1; j < resolution; j++)
-    for (let i = 1; i < resolution; i++) {
-      const [x, y] = rendererAxisAt(renderer.params, i / (resolution - 1), j / (resolution - 1));
-      if (x < 40 || y < 40) continue;
-      const value = field[j * resolution + i];
-      let isMinimum = true, peak = value;
-      for (let rowOffset = -radius; rowOffset <= radius && isMinimum; rowOffset++) {
-        const row = j + rowOffset;
-        if (row < 0 || row >= resolution) continue;
-        for (let columnOffset = -radius; columnOffset <= radius; columnOffset++) {
-          const column = i + columnOffset;
-          if (column < 0 || column >= resolution) continue;
-          const neighbour = field[row * resolution + column];
-          if (neighbour < value || (neighbour === value && (rowOffset < 0 || (rowOffset === 0 && columnOffset < 0)))) {
-            isMinimum = false;
-            break;
-          }
-          if (neighbour > peak) peak = neighbour;
-        }
-      }
-      if (!isMinimum || (peak - value) / max < 0.015) continue;
-      found.push({ u: i / (resolution - 1), v: j / (resolution - 1), x, y, roughness: value });
-    }
+  // (the corner below 40¢ either way is all near-unisons, never a chord worth naming)
+  for (const { i, j, value, peak } of valleysFind(field, resolution, radius, (i, j) => axisAt(i, j).every((cents) => cents >= 40))) {
+    if ((peak - value) / max < 0.015) continue; // too shallow to name
+    const [x, y] = axisAt(i, j);
+    found.push({ u: i / (resolution - 1), v: j / (resolution - 1), x, y, roughness: value });
+  }
   found.sort((a, b) => a.roughness - b.roughness);
   for (const minimum of found.slice(0, 18)) {
     const middleRatio = Math.pow(2, minimum.x / 1200), topRatio = Math.pow(2, (minimum.x + minimum.y) / 1200);
@@ -579,11 +565,11 @@ function updateReadout() {
   const markers =
     state.mode === 0
       ? [
-          { cents: point.x, color: '#ffffff', label: 'L' },
-          { cents: point.y, color: 'rgba(255,255,255,0.6)', label: 'U', dash: true },
-          { cents: point.x + point.y, color: '#ffd16b', label: 'O' },
+          { cents: point.x, color: colourAlpha(COLOURS.white), label: 'L' },
+          { cents: point.y, color: colourAlpha(COLOURS.white, 0.6), label: 'U', dash: true },
+          { cents: point.x + point.y, color: colourAlpha(COLOURS.gold), label: 'O' },
         ]
-      : [{ cents: point.x, color: '#ffffff', label: '' }];
+      : [{ cents: point.x, color: colourAlpha(COLOURS.white), label: '' }];
   const key = markers.map((marker) => marker.cents.toFixed(1)).join();
   if (key !== curveMarkerKey) {
     curveMarkerKey = key;
@@ -756,6 +742,8 @@ function loop() {
 
   renderer.cursor = uvOf(state.hover);
   renderer.pin = uvOf(state.pin);
+  // on Dyad × register, the row the dyad curve is a slice of: the root's
+  renderer.cut = state.mode === 1 ? uvOf({ x: renderer.params.xRange[0], y: Math.log2(state.f0) })?.v ?? null : null;
   const stageHidden = canvas.clientWidth === 0; // hidden beside the panels, or on another tab
   if (!stageHidden) {
     if (stageWasHidden) rendererRequestDraw(renderer);

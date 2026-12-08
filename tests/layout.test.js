@@ -24,6 +24,15 @@ const footFits = (app, panel) => {
   return row && stop.right === Math.max(...buttons.map((box) => box.right)) && stop.right <= foot.right && stop.width < 40;
 };
 
+// is the Dyad curve docked under the landscape (rather than in the Timbre panel)?
+const curveDocked = (app) => appQuery(app, '#sec-curve').parentElement.id === 'dock';
+// docked: right under the 3D view, as wide as the stage, and the panel's link to it gone
+const dockedProperly = (app) => {
+  const scene = appBox(app, '#scene'), curve = appBox(app, '#curve'), stage = appBox(app, '#stage');
+  return curveDocked(app) && curve.top >= scene.bottom && Math.abs(scene.width - stage.width) < 1 && curve.width > stage.width - 40
+    && !displayed(app, '#left .panel-nav a[href="#sec-curve"]');
+};
+
 suite('Layout', () => {
   test('desktop (1280×800): both panels and the landscape side by side, no panel tabs', async () => {
     const app = await appOpen({ width: 1280, height: 800 });
@@ -32,9 +41,12 @@ suite('Layout', () => {
     assertEqual(right.width, 320, 'Harmony width');
     assertTrue(stage.left >= right.right - 1 && stage.width > 600, 'the landscape takes the rest');
     assertTrue(!displayed(app, '.nav-tabs'), 'no panel tabs');
-    assertTrue(shown(app, '#stage-btn') && shown(app, '#stop-btn'), 'Hide 3D and Stop in the top bar');
+    assertTrue(shown(app, '#stage-btn') && shown(app, '#stop-btn'), 'Hide landscape and Stop in the top bar');
+    assertEqual(appQuery(app, '#stage-label').textContent, 'Hide landscape', 'the button names the landscape');
     assertTrue(sameRow(app, '#wave-canvas', '#left-title'), 'the waveform sits on the Timbre title row');
     assertTrue(footFits(app, '#left') && footFits(app, '#right'), 'each panel foot is one row ending in a small Stop');
+    assertTrue(dockedProperly(app), 'the Dyad curve is docked under the landscape');
+    assertTrue(appBox(app, '#scene').height > 400, `the 3D view keeps most of the height (${appBox(app, '#scene').height} px)`);
   });
 
   test('narrower desktop (1000×800): 280 px panels keep the waveform on the title row', async () => {
@@ -43,7 +55,7 @@ suite('Layout', () => {
     assertTrue(sameRow(app, '#wave-canvas', '#left-title'), 'waveform on the title row');
   });
 
-  test('middle width (760×1000): one panel beside the landscape, picked with tabs; Hide 3D shows both', async () => {
+  test('middle width (760×1000): one panel beside the landscape, picked with tabs; Hide landscape shows both', async () => {
     const app = await appOpen({ width: 760, height: 1000 });
     const left = appBox(app, '#left'), stage = appBox(app, '#stage');
     assertTrue(left.shown && !shown(app, '#right'), 'Timbre shown, Harmony hidden');
@@ -54,10 +66,27 @@ suite('Layout', () => {
     await appFrames(app, 1);
     assertTrue(shown(app, '#right') && !shown(app, '#left'), 'the Harmony tab swaps panels');
     assertEqual(appQuery(app, '.nav-tabs [data-panel=right]').getAttribute('aria-selected'), 'true', 'Harmony tab selected');
+    assertTrue(dockedProperly(app), 'the Dyad curve is docked under the landscape');
     appClick(app, '#stage-btn');
     await appFrames(app, 1);
-    assertTrue(shown(app, '#left') && shown(app, '#right') && !shown(app, '#stage'), 'Hide 3D: both panels, no landscape');
-    assertTrue(!displayed(app, '.nav-tabs'), 'Hide 3D: no tabs');
+    assertTrue(shown(app, '#left') && shown(app, '#right') && !shown(app, '#stage'), 'Hide landscape: both panels, no landscape');
+    assertTrue(!displayed(app, '.nav-tabs'), 'Hide landscape: no tabs');
+    assertEqual(appQuery(app, '#stage-label').textContent, 'Show landscape', 'the button now offers to show it');
+    assertTrue(!curveDocked(app) && shown(app, '#curve'), 'Hide landscape: the Dyad curve is back in the Timbre panel');
+    assertTrue(displayed(app, '#left .panel-nav a[href="#sec-curve"]'), 'Hide landscape: with its link');
+    const order = [...appQuery(app, '#left .panel-body').children].map((section) => section.id);
+    assertEqual(order.join(' '), 'sec-instrument sec-curve sec-envelope', 'in its old place');
+    appClick(app, '#stage-btn');
+    await appFrames(app, 1);
+    assertTrue(dockedProperly(app), 'Show landscape: docked again');
+  });
+
+  test('narrowest middle width (621×800): the top bar fits, longer button labels and all', async () => {
+    const app = await appOpen({ width: 621, height: 800 });
+    const nav = appBox(app, '#nav');
+    const items = ['#about-btn', '.nav-tabs', '#stage-btn', '#stop-btn', '#help-btn'].map((selector) => appBox(app, selector));
+    assertTrue(items.every((box) => box.shown && box.right <= nav.right && Math.abs(box.top - items[0].top) < 8), 'every item shown, on one row, inside the bar');
+    assertTrue(items.every((box, i) => i === 0 || box.left >= items[i - 1].right), 'no overlaps');
   });
 
   test('phone on its side (844×340): half and half, one-row panel header with the waveform', async () => {
@@ -67,6 +96,7 @@ suite('Layout', () => {
     assertTrue(appBox(app, '#left .panel-head').height <= 40, `panel header is one row (${appBox(app, '#left .panel-head').height} px)`);
     assertTrue(shown(app, '#wave-canvas') && sameRow(app, '#wave-canvas', '#left-title'), 'waveform on the title row');
     assertTrue(linksFit(app, '#left'), 'section links fit');
+    assertTrue(!curveDocked(app), 'too short to dock the Dyad curve: it stays in the panel beside the landscape');
   });
 
   test('small phone on its side (667×320): the waveform makes way for the section links', async () => {
@@ -86,9 +116,27 @@ suite('Layout', () => {
     assertTrue(!displayed(app, '.nav-stop-label'), 'Stop shows only its square');
     assertTrue(appBox(app, '#stop-btn').right <= 375, 'Stop fits in the bar');
     assertTrue(footFits(app, '#left'), 'Timbre foot: one row ending in a small Stop');
+    assertTrue(!curveDocked(app), 'the Dyad curve is in the Timbre panel');
     appClick(app, '.nav-tabs [data-panel=right]');
     await appFrames(app, 1);
     assertTrue(footFits(app, '#right'), 'Harmony foot: one row ending in a small Stop');
+  });
+
+  test('the docked Dyad curve folds down to its title and Root slider, and stays folded', async () => {
+    let app = await appOpen({ width: 1280, height: 800 });
+    const sceneBefore = appBox(app, '#scene').height;
+    appClick(app, '#curve-fold');
+    await appFrames(app, 1);
+    assertTrue(!shown(app, '#curve') && shown(app, '#f0'), 'folded: no curve, Root still there');
+    assertEqual(appQuery(app, '#curve-fold').getAttribute('aria-expanded'), 'false', 'fold button state');
+    assertTrue(appBox(app, '#scene').height > sceneBefore + 80, 'the 3D view takes the room');
+    // a new visit keeps it folded (the run keeps localStorage between apps in one test)
+    app = await appOpen({ width: 1280, height: 800, keepStorage: true });
+    assertTrue(!shown(app, '#curve'), 'still folded after a reload');
+    // folding only applies while docked: in the panel the curve always shows
+    appClick(app, '#stage-btn');
+    await appFrames(app, 1);
+    assertTrue(shown(app, '#curve') && !displayed(app, '#curve-fold'), 'in the panel: shown, no fold button');
   });
 
   test('the chord readout uses its smaller size', async () => {
