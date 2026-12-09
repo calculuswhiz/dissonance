@@ -1,11 +1,11 @@
 // WebGL2 renderer: a GPU pass computes the dissonance field into a float texture,
 // a grid mesh then displaces itself by that texture.
 //
-// - shaders and GL setup helpers
+// - loading the shaders (src/shaders) and GL setup helpers
 // - rendererFrequencies / rendererAxisAt / rendererBilinear / rendererFieldStats /
 //   rendererGridMesh / rendererCameraView / rendererPickHeightfield / rendererFloorLines:
 //   pure maths behind the view
-// - createRenderer: the renderer's state (GL objects, the computed field, the camera)
+// - createRenderer: (async) the renderer's state (GL objects, the computed field, the camera), or an Error
 // - rendererSetTimbre / rendererInvalidate / rendererComputeField / rendererComputeRegion /
 //   rendererComputeDyad / rendererValueAt / rendererWorldAt / rendererOrbit / rendererZoom / rendererZoomLevel /
 //   rendererSetZoomLevel / rendererResetCamera / rendererProject / rendererPick /
@@ -16,245 +16,62 @@ import { MAX_PARTIALS, chordDissonance } from './dissonance.js';
 
 const MAX_LINES = 32;
 
-const QUAD_VS = `#version 300 es
-in vec2 aPos;
-void main() { gl_Position = vec4(aPos, 0.0, 1.0); }`;
+// The shaders, in src/shaders. Each starts `#version 300 es`; loading puts these #defines
+// straight after that line, so the GLSL and the JS share one value.
+const SHADER_DEFINES = { MAXP: MAX_PARTIALS, MAXL: MAX_LINES };
+const SHADER_FILES = ['quad.vert', 'compute.frag', 'surface.vert', 'surface.frag', 'line.vert', 'line.frag'];
 
-const COMPUTE_FS = `#version 300 es
-precision highp float;
-precision highp int;
-#define MAXP ${MAX_PARTIALS}
-uniform int uMode;
-uniform int uRes;
-uniform vec2 uXR;
-uniform vec2 uYR;
-uniform float uF0;
-uniform int uN;
-uniform float uR[MAXP];
-uniform float uA[MAXP];
-out vec4 o;
-
-float pairD(float f1, float a1, float f2, float a2) {
-  float s = 0.24 / (0.0207 * min(f1, f2) + 18.96);
-  float x = abs(f2 - f1) * s;
-  if (x > 10.0) return 0.0;
-  return min(a1, a2) * (exp(-3.51 * x) - exp(-5.75 * x));
+// The shader sources by file name, or an Error if one can't be fetched.
+async function loadShaders() {
+  const defines = Object.entries(SHADER_DEFINES).map(([name, value]) => `#define ${name} ${value}`).join('\n');
+  const load = async (file) => {
+    const url = new URL(`./shaders/${file}`, import.meta.url);
+    const response = await fetch(url).catch((error) => error);
+    if (response instanceof Error) return new Error(`Couldn't fetch the shader ${file}: ${response.message}`);
+    if (!response.ok) return new Error(`Couldn't fetch the shader ${file}: ${response.status} ${response.statusText}`);
+    const [version, ...rest] = (await response.text()).split('\n');
+    return [version, defines, ...rest].join('\n');
+  };
+  const sources = await Promise.all(SHADER_FILES.map(load));
+  return sources.find((source) => source instanceof Error) ?? Object.fromEntries(SHADER_FILES.map((file, i) => [file, sources[i]]));
 }
 
-float noteD(float fa, float fb) {
-  float d = 0.0;
-  for (int i = 0; i < MAXP; i++) {
-    if (i >= uN) break;
-    float f1 = fa * uR[i];
-    for (int j = 0; j < MAXP; j++) {
-      if (j >= uN) break;
-      d += pairD(f1, uA[i], fb * uR[j], uA[j]);
-    }
-  }
-  return d;
-}
-
-void main() {
-  vec2 uv = (gl_FragCoord.xy - 0.5) / float(uRes - 1);
-  float x = mix(uXR.x, uXR.y, uv.x);
-  float y = mix(uYR.x, uYR.y, uv.y);
-  float D;
-  if (uMode == 0) {
-    float f0 = uF0;
-    float f1 = f0 * exp2(x / 1200.0);
-    float f2 = f1 * exp2(y / 1200.0);
-    D = noteD(f0, f1) + noteD(f0, f2) + noteD(f1, f2);
-  } else {
-    float f0 = exp2(y);
-    D = noteD(f0, f0 * exp2(x / 1200.0));
-  }
-  o = vec4(D, 0.0, 0.0, 1.0);
-}`;
-
-const SURFACE_VS = `#version 300 es
-precision highp float;
-precision highp int;
-in vec2 aGrid;
-uniform sampler2D uD;
-uniform int uRes;
-uniform float uMax;
-uniform vec2 uLoHi;
-uniform float uGamma;
-uniform float uScale;
-uniform mat4 uVP;
-out vec3 vP;
-out vec3 vN;
-out vec2 vUV;
-out float vT;
-
-float H(ivec2 c) {
-  c = clamp(c, ivec2(0), ivec2(uRes - 1));
-  float d = texelFetch(uD, c, 0).r / uMax;
-  return pow(max(d, 0.0), uGamma) * uScale;
-}
-
-void main() {
-  ivec2 c = ivec2(aGrid);
-  vec2 uv = aGrid / float(uRes - 1);
-  float h = H(c);
-  float s = 4.0 / float(uRes - 1);
-  float hx = H(c + ivec2(1, 0)) - H(c - ivec2(1, 0));
-  float hz = H(c + ivec2(0, 1)) - H(c - ivec2(0, 1));
-  vN = normalize(vec3(-s * hx, s * s, s * hz));
-  vP = vec3(uv.x * 2.0 - 1.0, h, 1.0 - uv.y * 2.0);
-  vUV = uv;
-  vT = clamp((texelFetch(uD, c, 0).r - uLoHi.x) / (uLoHi.y - uLoHi.x), 0.0, 1.0);
-  gl_Position = uVP * vec4(vP, 1.0);
-}`;
-
-const SURFACE_FS = `#version 300 es
-precision highp float;
-precision highp int;
-#define MAXL ${MAX_LINES}
-in vec3 vP;
-in vec3 vN;
-in vec2 vUV;
-in float vT;
-uniform vec3 uCam;
-uniform vec3 uViewDir; // orthographic: the one direction to the eye; zero for perspective
-uniform vec3 uBg;
-uniform vec2 uFog; // fog start/end distance, relative to the orbit distance
-uniform vec2 uXR;
-uniform vec2 uYR;
-uniform vec2 uGridStep;
-uniform vec2 uGridOff;
-uniform float uJIX[MAXL];
-uniform int uJIXN;
-uniform float uJIY[MAXL];
-uniform int uJIYN;
-uniform int uFlags;
-uniform int uMode;
-uniform vec3 uCursor;
-uniform vec3 uPin;
-uniform vec2 uCut; // a row to mark across the surface: (v, on)
-out vec4 o;
-
-vec3 palette(float t) {
-  vec3 c0 = vec3(0.42, 0.98, 0.84);
-  vec3 c1 = vec3(0.13, 0.55, 0.86);
-  vec3 c2 = vec3(0.27, 0.19, 0.55);
-  vec3 c3 = vec3(0.80, 0.20, 0.44);
-  vec3 c4 = vec3(1.00, 0.66, 0.30);
-  t = clamp(t, 0.0, 1.0) * 4.0;
-  if (t < 1.0) return mix(c0, c1, t);
-  if (t < 2.0) return mix(c1, c2, t - 1.0);
-  if (t < 3.0) return mix(c2, c3, t - 2.0);
-  return mix(c3, c4, t - 3.0);
-}
-
-float grid(float v, float step, float off) {
-  float g = (v - off) / step;
-  float d = abs(fract(g + 0.5) - 0.5);
-  return 1.0 - smoothstep(0.0, fwidth(g) * 1.1, d);
-}
-
-float at(float v, float c, float w) {
-  return 1.0 - smoothstep(0.0, fwidth(v) * w, abs(v - c));
-}
-
-void main() {
-  vec3 N = normalize(vN);
-  if (!gl_FrontFacing) N = -N;
-  vec3 V = dot(uViewDir, uViewDir) > 0.0 ? uViewDir : normalize(uCam - vP);
-  vec3 L = normalize(vec3(0.45, 1.0, 0.3));
-  vec3 base = palette(vT);
-
-  float diff = max(dot(N, L), 0.0);
-  float hemi = 0.5 + 0.5 * N.y;
-  vec3 col = base * (0.18 + 0.6 * diff + 0.3 * hemi);
-  col += pow(max(dot(reflect(-L, N), V), 0.0), 48.0) * 0.22;
-  col += pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.18 * base;
-
-  float x = mix(uXR.x, uXR.y, vUV.x);
-  float y = mix(uYR.x, uYR.y, vUV.y);
-
-  if ((uFlags & 4) != 0) {
-    float f = vT * 24.0;
-    float d = abs(fract(f + 0.5) - 0.5);
-    float c = 1.0 - smoothstep(0.0, fwidth(f) * 1.2, d);
-    col = mix(col, col * 0.45, c * 0.55);
-  }
-  if ((uFlags & 1) != 0) {
-    float g = max(grid(x, uGridStep.x, uGridOff.x), grid(y, uGridStep.y, uGridOff.y));
-    col = mix(col, vec3(1.0), g * 0.16);
-  }
-  if ((uFlags & 2) != 0) {
-    float j = 0.0;
-    for (int i = 0; i < MAXL; i++) { if (i >= uJIXN) break; j = max(j, at(x, uJIX[i], 1.3)); }
-    for (int i = 0; i < MAXL; i++) { if (i >= uJIYN) break; j = max(j, at(y, uJIY[i], 1.3)); }
-    col = mix(col, vec3(1.0, 0.82, 0.42), j * 0.6);
-  }
-  if (uCursor.z > 0.5) {
-    vec2 cu = uCursor.xy;
-    float lx = at(vUV.x, cu.x, 1.6);
-    float ly = at(vUV.y, cu.y, 1.6);
-    float sl = max(lx, ly);
-    if (uMode == 0) {
-      float cx = mix(uXR.x, uXR.y, cu.x), cy = mix(uYR.x, uYR.y, cu.y);
-      sl = max(sl, at(x + y, cx + cy, 1.6) * 0.7);
-    }
-    col = mix(col, vec3(1.0), sl * 0.55);
-    float r = length(vUV - cu);
-    col = mix(col, vec3(1.0), (1.0 - smoothstep(0.0, fwidth(r) * 1.5, abs(r - 0.018))) * 0.9);
-  }
-  if (uCut.y > 0.5) col = mix(col, vec3(0.42, 0.98, 0.84), at(vUV.y, uCut.x, 1.8) * 0.75);
-  if (uPin.z > 0.5) {
-    float r = length(vUV - uPin.xy);
-    col = mix(col, vec3(1.0, 0.82, 0.42), 1.0 - smoothstep(0.009, 0.009 + fwidth(r) * 1.5, r));
-  }
-
-  float dist = length(uCam - vP);
-  // depth cue only: fades the far side of the landscape, independent of zoom
-  col = mix(col, uBg, smoothstep(uFog.x, uFog.y, dist) * 0.45);
-  o = vec4(col, 1.0);
-}`;
-
-const LINE_VS = `#version 300 es
-in vec3 aPos;
-uniform mat4 uVP;
-uniform float uSize;
-void main() { gl_Position = uVP * vec4(aPos, 1.0); gl_PointSize = uSize; }`;
-
-const LINE_FS = `#version 300 es
-precision highp float;
-uniform vec4 uColor;
-uniform int uRound;
-out vec4 o;
-void main() {
-  if (uRound == 1) {
-    float r = length(gl_PointCoord - 0.5);
-    if (r > 0.5) discard;
-    o = vec4(uColor.rgb, uColor.a * (1.0 - smoothstep(0.35, 0.5, r)));
-    return;
-  }
-  o = uColor;
-}`;
-
+// A compiled shader, or an Error carrying the compiler's log.
 function compile(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader);
-    console.error(source.split('\n').map((line, i) => `${i + 1}: ${line}`).join('\n'));
-    throw new Error(log);
-  }
-  return shader;
+  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
+  const log = gl.getShaderInfoLog(shader);
+  gl.deleteShader(shader);
+  console.error(source.split('\n').map((line, i) => `${i + 1}: ${line}`).join('\n'));
+  return new Error(`Shader failed to compile: ${log}`);
 }
 
-function program(gl, vertexSource, fragmentSource) {
+// Compile two shaders and link them: the program and its uniform locations, or an Error.
+function buildProgram(gl, vertexSource, fragmentSource) {
+  const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
+  if (vertex instanceof Error) return vertex;
+  const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
+  if (fragment instanceof Error) {
+    gl.deleteShader(vertex);
+    return fragment;
+  }
   const handle = gl.createProgram();
-  gl.attachShader(handle, compile(gl, gl.VERTEX_SHADER, vertexSource));
-  gl.attachShader(handle, compile(gl, gl.FRAGMENT_SHADER, fragmentSource));
+  gl.attachShader(handle, vertex);
+  gl.attachShader(handle, fragment);
   gl.bindAttribLocation(handle, 0, 'aPos');
   gl.bindAttribLocation(handle, 0, 'aGrid');
   gl.linkProgram(handle);
-  if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(handle));
+  // linked or not, the shaders aren't needed now: a linked program keeps its own copy, and an
+  // attached shader is only flagged for deletion until the program goes too
+  gl.deleteShader(vertex);
+  gl.deleteShader(fragment);
+  if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(handle);
+    gl.deleteProgram(handle);
+    return new Error(`Shaders failed to link: ${log}`);
+  }
   const uniforms = {};
   const count = gl.getProgramParameter(handle, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < count; i++) {
@@ -273,11 +90,11 @@ const HOME = { yaw: 0.62, pitch: 0.6, dist: 3.9 };
 // dyad (x cents) over a root at 2^y Hz.
 export function rendererFrequencies({ mode, f0 }, x, y) {
   if (mode === 0) {
-    const middle = f0 * Math.pow(2, x / 1200);
-    return [f0, middle, middle * Math.pow(2, y / 1200)];
+    const middle = f0 * 2 ** (x / 1200);
+    return [f0, middle, middle * 2 ** (y / 1200)];
   }
-  const root = Math.pow(2, y);
-  return [root, root * Math.pow(2, x / 1200)];
+  const root = 2 ** y;
+  return [root, root * 2 ** (x / 1200)];
 }
 // grid fraction (0…1 each way) → axis values
 export const rendererAxisAt = ({ xRange, yRange }, u, v) => [
@@ -458,9 +275,19 @@ const freeTarget = (gl, target) => {
 // rendererInvalidate() if the field changes), cursor / pin ({u, v} or null), points (world
 // positions to highlight) and onComputed(). Read-only outside: timbre, dirty, data (the field,
 // resolution×resolution row-major, +y up), resolution, maxValue and view ({eye, ...}).
-export function createRenderer(canvas) {
+// Resolves to an Error instead when it can't start: no WebGL2, or a shader that won't load or build.
+export async function createRenderer(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: false });
-  if (!gl) throw new Error('WebGL2 is not available in this browser.');
+  if (!gl) return new Error('WebGL2 is not available in this browser.');
+  const shaders = await loadShaders();
+  if (shaders instanceof Error) return shaders;
+  const programs = {
+    compute: buildProgram(gl, shaders['quad.vert'], shaders['compute.frag']),
+    surface: buildProgram(gl, shaders['surface.vert'], shaders['surface.frag']),
+    line: buildProgram(gl, shaders['line.vert'], shaders['line.frag']),
+  };
+  const failed = Object.values(programs).find((built) => built instanceof Error);
+  if (failed) return failed;
   const quad = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quad);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -468,14 +295,15 @@ export function createRenderer(canvas) {
     canvas,
     gl,
     gpuCompute: !!gl.getExtension('EXT_color_buffer_float'),
-    programs: {
-      compute: program(gl, QUAD_VS, COMPUTE_FS),
-      surface: program(gl, SURFACE_VS, SURFACE_FS),
-      line: program(gl, LINE_VS, LINE_FS),
-    },
+    programs,
     quad,
     lineBuffer: gl.createBuffer(),
-    mesh: { vertexArray: gl.createVertexArray(), vertexBuffer: gl.createBuffer(), indexBuffer: gl.createBuffer(), indexCount: 0 },
+    mesh: { 
+      vertexArray: gl.createVertexArray(), 
+      vertexBuffer: gl.createBuffer(), 
+      indexBuffer: gl.createBuffer(), 
+      indexCount: 0 
+    },
     params: {
       mode: 0,
       res: 256,
@@ -645,7 +473,7 @@ export function rendererComputeDyad(renderer, f0, range, count) {
 export function rendererValueAt({ data, resolution, maxValue }, u, v) {
   return data ? rendererBilinear(data, resolution, u, v) / maxValue : 0;
 }
-const heightAt = (renderer, u, v) => Math.pow(Math.max(rendererValueAt(renderer, u, v), 0), renderer.params.gamma) * renderer.params.scale;
+const heightAt = (renderer, u, v) => Math.max(rendererValueAt(renderer, u, v), 0) ** renderer.params.gamma * renderer.params.scale;
 // world position of the surface at grid fraction (u, v), raised by lift
 export function rendererWorldAt(renderer, u, v, lift = 0) {
   return [u * 2 - 1, heightAt(renderer, u, v) + lift, 1 - v * 2];
@@ -664,7 +492,7 @@ export function rendererZoom({ camera }, factor) {
 // zoom slider zooms by the same factor.
 export const rendererZoomLevel = ({ camera }) => Math.log(FARTHEST / camera.dist) / Math.log(FARTHEST / NEAREST);
 export function rendererSetZoomLevel({ camera }, level) {
-  camera.dist = FARTHEST * Math.pow(NEAREST / FARTHEST, Math.min(1, Math.max(0, level)));
+  camera.dist = FARTHEST * (NEAREST / FARTHEST) ** Math.min(1, Math.max(0, level));
 }
 export function rendererResetCamera(renderer) {
   renderer.camera = { ...HOME };

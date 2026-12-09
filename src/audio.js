@@ -20,7 +20,7 @@ export function synthPartials(timbre) {
 
 // Exponential time constant of a partial with ratio r: `decay` is the fundamental's time to fall
 // ~60 dB, and damping makes higher partials die faster. For the release, pass { decay: release, damping }.
-export const synthDecayTau = ({ decay, damping }, ratio) => (decay / 6.9) * Math.pow(Math.max(ratio, 0.25), -damping);
+export const synthDecayTau = ({ decay, damping }, ratio) => (decay / 6.9) * Math.max(ratio, 0.25) ** -damping;
 
 // A click (synthPluck) holds its notes this long before releasing them, like a short key press.
 export const SYNTH_CLICK_HOLD = 1.5;
@@ -39,7 +39,7 @@ function noiseImpulse(context, seconds) {
   const buffer = context.createBuffer(2, length, context.sampleRate);
   for (let channel = 0; channel < 2; channel++) {
     const samples = buffer.getChannelData(channel);
-    for (let i = 0; i < length; i++) samples[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 4);
+    for (let i = 0; i < length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 4;
   }
   return buffer;
 }
@@ -157,7 +157,7 @@ export function synthSetTimbre(synth, timbre) {
   const { list, sum } = synthPartials(timbre);
   const now = synth.context.currentTime;
   const nyquist = synth.context.sampleRate * 0.45;
-  drone.output.gain.setTargetAtTime(0.3 / Math.pow(drone.frequencies.length, 0.6) / sum, now, 0.03);
+  drone.output.gain.setTargetAtTime(0.3 / drone.frequencies.length ** 0.6 / sum, now, 0.03);
   for (const [noteIndex, frequency] of drone.frequencies.entries()) {
     for (const [i, voice] of drone.voices[noteIndex].entries()) {
       voice.ratio = list[i].r;
@@ -183,7 +183,7 @@ export function synthNoteOn(synth, frequencies, stagger = 0, only = null) {
   const { list, sum } = only ? { list: only, sum: only.reduce((total, partial) => total + partial.a, 0) || 1 } : synthPartials(synth.timbre);
   const params = { ...synth.params };
   const { attack, sustain } = params;
-  const level = 0.42 / Math.pow(frequencies.length, 0.6) / sum;
+  const level = 0.42 / frequencies.length ** 0.6 / sum;
   const startTime = context.currentTime + 0.015;
   const startedAt = performance.now() + 15;
   const note = {
@@ -301,7 +301,7 @@ export function synthStartDrone(synth, frequencies) {
   const { list, sum } = synthPartials(synth.timbre);
   const nyquist = context.sampleRate * 0.45;
   const output = context.createGain();
-  const level = 0.3 / Math.pow(frequencies.length, 0.6) / sum;
+  const level = 0.3 / frequencies.length ** 0.6 / sum;
   output.gain.setValueAtTime(0, now);
   output.gain.linearRampToValueAtTime(level, now + 0.12);
   output.connect(bus);

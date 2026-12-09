@@ -89,8 +89,8 @@ export function scopeDrawSpectrum(context, { width, height }, decibels, binWidth
   // one point per pixel column: the loudest bin under it, so narrow peaks don't vanish
   const points = [];
   for (let x = 0; x < width; x++) {
-    const low = SCOPE_LOW * Math.pow(SCOPE_HIGH / SCOPE_LOW, x / width);
-    const high = SCOPE_LOW * Math.pow(SCOPE_HIGH / SCOPE_LOW, (x + 1) / width);
+    const low = SCOPE_LOW * (SCOPE_HIGH / SCOPE_LOW) ** (x / width);
+    const high = SCOPE_LOW * (SCOPE_HIGH / SCOPE_LOW) ** ((x + 1) / width);
     const first = Math.max(0, Math.floor(low / binWidth)), last = Math.min(decibels.length - 1, Math.max(first, Math.floor(high / binWidth)));
     let loudest = -Infinity;
     for (let bin = first; bin <= last; bin++) loudest = Math.max(loudest, decibels[bin]);

@@ -17,7 +17,7 @@
       <button role="tab" data-panel="right" aria-controls="right" aria-selected="false" data-tip="The Harmony panel: the dyad curve, the readout and the chord tuner.">Harmony</button>
       <button role="tab" data-panel="stage" aria-controls="stage" aria-selected="false" data-tip="The 3D roughness landscape (L).">Landscape</button>
     </div>
-    <button id="scope" data-tip="What the speakers are getting right now. Click to switch between the waveform (scaled to fit) and its spectrum (30 Hz to 16 kHz on a log scale, −100 to −20 dB). It lies flat while nothing sounds."><canvas id="scope-canvas" aria-hidden="true"></canvas></button>
+    <button id="scope" data-tip="What the speakers are getting right now. Click to switch between the waveform (scaled to fit) and its spectrum (30 Hz to 16 kHz on a log scale, −100 to −20 dB). It lies flat while nothing sounds."><span class="scope-modes" aria-hidden="true"><svg viewBox="0 0 10 8" data-view="wave"><path d="M1 4C2.5 0.5 3.5 0.5 5 4S7.5 7.5 9 4" /></svg><svg viewBox="0 0 10 8" data-view="spectrum"><path d="M2 7.5V4.5M5 7.5V1M8 7.5V5.5" /></svg></span><canvas id="scope-canvas" aria-hidden="true"></canvas></button>
     <button id="stage-btn" class="nav-toggle" aria-pressed="true" data-tip="Show or hide the 3D landscape (L). Hiding it gives its space to the panels; the readout, tuner and dyad curve keep working."><span id="stage-label">Hide landscape</span><svg class="cube" viewBox="0 0 16 16" aria-hidden="true"><path class="cube-top" d="M8 1.75 14 5.25 8 8.75 2 5.25Z" /><path d="M8 1.75 14 5.25V10.75L8 14.25 2 10.75V5.25ZM2 5.25 8 8.75 14 5.25M8 8.75V14.25" /></svg></button>
     <button id="stop-btn" class="nav-stop" aria-label="Stop all sound" data-tip="Stop all sound now (S): notes held or still ringing, an arpeggio's notes still to come, the drone and the reverb's tail."><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1" /></svg><span class="nav-stop-label">Stop</span></button>
     <button id="help-btn" class="nav-help" aria-pressed="false" aria-label="Help mode: click anything to see what it does">?</button>
@@ -197,7 +197,8 @@
               <button data-t="just" class="on" data-tip="Pin chords in just intonation: exact whole-number frequency ratios. On the pad the just chord is the gold ring."><svg class="mark" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4" stroke="#ffd16b" /></svg>Just</button>
               <button data-t="et" data-tip="Pin chords in 12-tone equal temperament: every semitone exactly 100¢. On the pad the 12-TET chord is the white square."><svg class="mark" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" stroke="#e6e9f0" /></svg>12-TET</button>
             </div>
-            <div class="seg inline" id="span">
+            <div class="seg inline" id="span" role="group" aria-label="Pad zoom: how far the pad reaches around the pin">
+              <svg class="lead" viewBox="0 0 12 12" aria-hidden="true"><circle cx="5" cy="5" r="3.4" /><path d="M7.5 7.5 10.6 10.6" /></svg>
               <button data-span="10" data-tip="Pad shows ±10¢ around the pin.">±10</button>
               <button data-span="25" class="on" data-tip="Pad shows ±25¢ around the pin.">±25</button>
               <button data-span="50" data-tip="Pad shows ±50¢ around the pin.">±50</button>

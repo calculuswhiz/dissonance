@@ -78,6 +78,7 @@ export async function appOpen({ width = 1280, height = 800, keepStorage = false 
   await loaded;
   app.window = frame.contentWindow;
   app.document = frame.contentDocument;
+  await appWaitFor(app, () => 'ready' in app.document.body.dataset, { timeout: 5000, message: 'the app to start' });
   await appFrames(app, 3);
   return app;
 }

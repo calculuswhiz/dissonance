@@ -97,7 +97,7 @@ export function envelopeDraw(context, { width, height }, { timbre, params, heads
   // level grid every 20 dB
   context.textAlign = 'right';
   for (const decibels of [-20, -40]) {
-    const y = Math.round(yOf(Math.pow(10, decibels / 20))) + 0.5;
+    const y = Math.round(yOf(10 ** (decibels / 20))) + 0.5;
     context.strokeStyle = PAINT.gridLine;
     context.beginPath();
     context.moveTo(left, y);

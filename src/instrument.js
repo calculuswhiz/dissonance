@@ -50,7 +50,7 @@ const PHASE_PAD = 6; // phase strip margin
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const toDb = (amp) => 20 * Math.log10(amp);
-const fromDb = (decibels) => Math.pow(10, decibels / 20);
+const fromDb = (decibels) => 10 ** (decibels / 20);
 // degrees into [−180, 180]: values already in range stay put, others wrap into (−180, 180]
 export const instrumentWrapPhase = (degrees) => {
   if (degrees >= -180.01 && degrees <= 180.01) return clamp(degrees, -180, 180); // (float32 π is a hair over 180°)
@@ -137,7 +137,7 @@ export function instrumentSpectrumRange(inst) {
   return [Math.log2(Math.min(0.8, lowest * 0.85)), Math.log2(Math.max(8, highest * 1.25))];
 }
 export const instrumentSpectrumX = (ratio, width, [low, high]) => 6 + ((Math.log2(ratio) - low) / (high - low)) * (width - 12);
-export const instrumentSpectrumRatio = (x, width, [low, high]) => Math.pow(2, low + ((x - 6) / (width - 12)) * (high - low));
+export const instrumentSpectrumRatio = (x, width, [low, high]) => 2 ** (low + ((x - 6) / (width - 12)) * (high - low));
 
 // ------------------------------------------------------------------ drawing
 // Bars on a linear or dB axis, one column per partial, with the hovered one read out.
@@ -256,7 +256,7 @@ export function instrumentDrawSpectrum(context, { width, height }, { inst, range
   context.font = `10px ${MONO}`;
   context.textAlign = 'center';
   // harmonic ghosts
-  for (let harmonic = 1; harmonic <= Math.pow(2, high); harmonic++) {
+  for (let harmonic = 1; harmonic <= 2 ** high; harmonic++) {
     if (Math.log2(harmonic) < low) continue;
     const isPowerOfTwo = (harmonic & (harmonic - 1)) === 0;
     const x = Math.round(xOf(harmonic)) + 0.5;
@@ -569,14 +569,14 @@ function bindControls(editor) {
   };
   const stretchInput = $('stretch');
   stretchInput.oninput = () => {
-    editor.inst.stretch = Math.pow(2, +stretchInput.value / 1200);
+    editor.inst.stretch = 2 ** (+stretchInput.value / 1200);
     editor.specRange = null;
     changed(editor, true);
   };
   const stiffnessInput = $('inharm');
   stiffnessInput.oninput = () => {
     const value = +stiffnessInput.value;
-    editor.inst.B = value === 0 ? 0 : Math.pow(10, -5 + value * 3.3);
+    editor.inst.B = value === 0 ? 0 : 10 ** (-5 + value * 3.3);
     editor.specRange = null;
     changed(editor, true);
   };
@@ -584,7 +584,7 @@ function bindControls(editor) {
   tiltInput.oninput = () => {
     const { inst } = editor;
     const power = +tiltInput.value;
-    for (let k = 1; k <= inst.n; k++) if (inst.amps[k - 1] > SILENT) inst.amps[k - 1] = Math.pow(k, -power);
+    for (let k = 1; k <= inst.n; k++) if (inst.amps[k - 1] > SILENT) inst.amps[k - 1] = k ** -power;
     changed(editor, true);
   };
   const setTilt = (value) => {

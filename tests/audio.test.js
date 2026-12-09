@@ -29,7 +29,7 @@ async function renderOffline(play, { seconds = 3, params = {}, timbre = null, we
   // decaying noise from a fixed seed, so every run hears the same room
   let seed = 1;
   const noise = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 31) - 1;
-  for (let i = 0; i < samples.length; i++) samples[i] = noise() * Math.pow(1 - i / samples.length, 4);
+  for (let i = 0; i < samples.length; i++) samples[i] = noise() * (1 - i / samples.length) ** 4;
   convolver.buffer = impulse;
   const wet = context.createGain();
   wet.gain.value = wetLevel;

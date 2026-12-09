@@ -192,16 +192,29 @@ button, input, textarea { font: inherit; color: inherit; }
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px;
 
   canvas { display: block; width: 92px; height: 22px; }
+  /* which view shows, and that there's another: lit in its trace's colour, the other dim.
+     Wherever the bar has room for them (measured, with about 10 px to spare); narrower, the
+     tooltip says it */
+  .scope-modes {
+    display: none; flex-direction: column; justify-content: center; gap: 2px; padding: 0 1px 0 4px;
+    border-right: 1px solid var(--line);
+
+    svg { width: 10px; height: 8px; fill: none; stroke: var(--muted); stroke-width: 1.3; stroke-linecap: round; opacity: 0.45; transition: opacity 0.12s, stroke 0.12s; }
+  }
+  &:hover .scope-modes svg { opacity: 0.8; } /* before the lit ones, which win the tie */
+  &[data-view='wave'] svg[data-view='wave'] { stroke: var(--mint); opacity: 1; }
+  &[data-view='spectrum'] svg[data-view='spectrum'] { stroke: var(--gold); opacity: 1; }
+  @media (min-width: 645px), (min-width: 450px) and (max-width: 620px) { .scope-modes { display: flex; } }
   &:hover { border-color: var(--line-2); }
   &:focus-visible { outline: 1px solid var(--mint); }
   @media (min-width: 621px) {
-    display: block;
+    display: flex;
     + .nav-toggle { margin-left: 0; }
   }
   @media (max-width: 980px) { canvas { width: 60px; } } /* the panel tabs need the room */
   /* phones: only the widest have room beside the three tabs */
   @media (min-width: 430px) and (max-width: 620px) {
-    display: block;
+    display: flex;
     canvas { width: 48px; }
     ~ .nav-stop { margin-left: 0; }
   }
@@ -759,6 +772,12 @@ details {
     &.on .mark { opacity: 1; }
   }
   .mark { width: 10px; height: 10px; fill: none; stroke-width: 1.6; opacity: 0.55; }
+}
+/* the pad's zoom: a magnifying glass ahead of the spans, set off by a divider */
+#span .lead {
+  align-self: center; flex: none; width: 11px; height: 11px; margin: 0 4px 0 6px;
+  box-sizing: content-box; padding: 3px 7px 3px 0; border-right: 1px solid var(--line-2);
+  fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; opacity: 0.8;
 }
 #pad {
   display: block; width: 100%; aspect-ratio: 1 / 0.8;

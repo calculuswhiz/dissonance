@@ -24,13 +24,11 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('gl');
 const labelsRoot = $('labels');
 
-let renderer;
-try {
-  renderer = createRenderer(canvas);
-} catch (error) {
+const renderer = await createRenderer(canvas);
+if (renderer instanceof Error) {
   $('error').hidden = false;
-  $('error').textContent = error.message;
-  throw error;
+  $('error').textContent = renderer.message;
+  throw renderer; // the only way to stop a module partway; nothing below works without a renderer
 }
 const synth = createSynth();
 // Browsers (iOS Safari especially) stop the audio after a screen lock, a call or a long idle, and
@@ -97,7 +95,7 @@ onTimbreChange();
 
 let curveMarkerKey = null; // markers last sent to the curve, so unchanged ones aren't redrawn
 const curve = createDyadCurve($('curve'), (cents) => {
-  const frequencies = state.mode === 0 ? [state.f0, state.f0 * Math.pow(2, cents / 1200)] : [state.f0, state.f0 * Math.pow(2, cents / 1200)];
+  const frequencies = state.mode === 0 ? [state.f0, state.f0 * 2 ** (cents / 1200)] : [state.f0, state.f0 * 2 ** (cents / 1200)];
   synthPluck(synth, frequencies);
 });
 
@@ -122,7 +120,7 @@ function bind(id, { value, toValue = (value) => value, fromValue = (value) => va
 }
 // A slider running 0…1 across min…max seconds on a log scale, so short times get room too.
 const logSeconds = (min, max) => ({
-  toValue: (position) => +(min * Math.pow(max / min, position)).toPrecision(2),
+  toValue: (position) => +(min * (max / min) ** position).toPrecision(2),
   fromValue: (seconds) => Math.log(seconds / min) / Math.log(max / min),
   format: (seconds) => (seconds < 1 ? `${Math.round(seconds * 1000)}ms` : `${seconds.toFixed(1)}s`),
 });
@@ -130,7 +128,7 @@ const logSeconds = (min, max) => ({
 const formatHz = (frequency) => `${noteName(frequency).name} ${Math.round(frequency)}`;
 bind('f0', {
   value: state.f0,
-  toValue: (value) => 55 * Math.pow(2, value * 4),
+  toValue: (value) => 55 * 2 ** (value * 4),
   fromValue: (frequency) => Math.log2(frequency / 55) / 4,
   format: formatHz,
   onInput: (frequency) => {
@@ -342,7 +340,7 @@ function rebuildMinima() {
   }
   found.sort((a, b) => a.roughness - b.roughness);
   for (const minimum of found.slice(0, 18)) {
-    const middleRatio = Math.pow(2, minimum.x / 1200), topRatio = Math.pow(2, (minimum.x + minimum.y) / 1200);
+    const middleRatio = 2 ** (minimum.x / 1200), topRatio = 2 ** ((minimum.x + minimum.y) / 1200);
     const chord = approxChord([middleRatio, topRatio], 12, 14);
     minimum.label = chord ? chord.join(':') : `${Math.round(minimum.x)}+${Math.round(minimum.y)}¢`;
     minimum.element = makeLabel(minimum.label, 'min');
@@ -520,7 +518,7 @@ for (const button of document.querySelectorAll('#stop-btn, .foot-stop')) {
 
 // ---------------------------------------------------------------- readout
 function ratioCell(cents) {
-  const ratio = approxRatio(Math.pow(2, cents / 1200), 16, 10);
+  const ratio = approxRatio(2 ** (cents / 1200), 16, 10);
   return ratio ? `<td class="ji">${ratio.p}/${ratio.q} ${fmtCents(ratio.error)}</td>` : '<td>—</td>';
 }
 let lastReadout = '';
@@ -543,10 +541,10 @@ function updateReadout() {
   const rows = state.mode === 0 ? [['lower', point.x], ['upper', point.y], ['outer', point.x + point.y]] : [['interval', point.x]];
   let chord;
   if (state.mode === 0) {
-    const ratios = approxChord([Math.pow(2, point.x / 1200), Math.pow(2, (point.x + point.y) / 1200)], 12, 10);
+    const ratios = approxChord([2 ** (point.x / 1200), 2 ** ((point.x + point.y) / 1200)], 12, 10);
     chord = ratios ? ratios.join(' : ') : null;
   } else {
-    const ratio = approxRatio(Math.pow(2, point.x / 1200), 16, 10);
+    const ratio = approxRatio(2 ** (point.x / 1200), 16, 10);
     chord = ratio ? `${ratio.q} : ${ratio.p}` : null;
   }
   let html = `<div class="chord ${chord ? '' : 'none'}">${chord ?? 'no simple ratio'}</div>`;
@@ -704,7 +702,7 @@ function updateTuner() {
 
   const inputX = $('tune-x'), inputY = $('tune-y');
   if (document.activeElement !== inputX) setValue(inputX, pin.x.toFixed(1));
-  if (document.activeElement !== inputY) setValue(inputY, state.mode === 0 ? pin.y.toFixed(1) : Math.pow(2, pin.y).toFixed(1));
+  if (document.activeElement !== inputY) setValue(inputY, state.mode === 0 ? pin.y.toFixed(1) : (2 ** pin.y).toFixed(1));
 
   for (const chord of chordList()) chord.btn?.classList.toggle('on', chord === state.ref);
 
@@ -727,7 +725,10 @@ function updateTuner() {
 
 const scope = createScope($('scope-canvas'), localStorage.getItem('scopeView') === 'spectrum' ? 'spectrum' : 'wave');
 const scopeButton = $('scope');
-const scopeLabel = () => scopeButton.setAttribute('aria-label', scope.view === 'wave' ? 'Output waveform: click for the spectrum' : 'Output spectrum: click for the waveform');
+const scopeLabel = () => {
+  scopeButton.dataset.view = scope.view; // lights its icon
+  scopeButton.setAttribute('aria-label', scope.view === 'wave' ? 'Output waveform: click for the spectrum' : 'Output spectrum: click for the waveform');
+};
 scopeLabel();
 scopeButton.addEventListener('click', () => {
   scopeToggle(scope);
@@ -771,3 +772,6 @@ function loop() {
   scopeUpdate(scope, synth);
 }
 requestAnimationFrame(loop);
+// Started. For automation: the app loads its shaders before anything above runs, which the
+// page's load event doesn't wait for, so the tests wait for this instead.
+document.body.dataset.ready = '';

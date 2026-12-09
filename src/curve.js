@@ -43,7 +43,7 @@ export function dyadCurveCompute(timbre, f0, range, values, roughness = null) {
   else
     for (let i = 0; i < DYAD_SAMPLES; i++) {
       const interval = (i / (DYAD_SAMPLES - 1)) * range;
-      values[i] = chordDissonance([f0, f0 * Math.pow(2, interval / 1200)], timbre);
+      values[i] = chordDissonance([f0, f0 * 2 ** (interval / 1200)], timbre);
     }
   let max = 0;
   for (let i = 0; i < DYAD_SAMPLES; i++) if (values[i] > max) max = values[i];
@@ -59,7 +59,7 @@ export function dyadCurveCompute(timbre, f0, range, values, roughness = null) {
     for (let k = Math.max(0, i - 4 * radius); k <= Math.min(DYAD_SAMPLES - 1, i + 4 * radius); k++) peak = Math.max(peak, values[k]);
     if (peak - value < 0.03) continue;
     const cents = (i / (DYAD_SAMPLES - 1)) * range;
-    minima.push({ cents, value, depth: peak - value, ratio: approxRatio(Math.pow(2, cents / 1200), 12, 15) });
+    minima.push({ cents, value, depth: peak - value, ratio: approxRatio(2 ** (cents / 1200), 12, 15) });
   }
   return minima;
 }

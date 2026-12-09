@@ -54,13 +54,13 @@ export function defaultInstrument() {
 
 export function baseRatio(k, inst) {
   // k is 1-based partial number
-  const stretched = Math.pow(k, Math.log2(inst.stretch));
+  const stretched = k ** Math.log2(inst.stretch);
   const stiff = Math.sqrt(1 + inst.B * k * k) / Math.sqrt(1 + inst.B);
   return stretched * stiff;
 }
 
 export function partialRatio(k, inst) {
-  return baseRatio(k, inst) * Math.pow(2, inst.detune[k - 1] / 1200);
+  return baseRatio(k, inst) * 2 ** (inst.detune[k - 1] / 1200);
 }
 
 // Compact timbre: only audible partials, used by model, GPU and synth.
@@ -102,9 +102,9 @@ function explicit(ratios, amps) {
 }
 
 // listed harmonic amplitudes, continued past the list as a power-law tail (∝ 1/k^p)
-const list = (amps, power = 2) => harmonic((k) => (k <= amps.length ? amps[k - 1] : amps[amps.length - 1] * Math.pow(amps.length / k, power)));
+const list = (amps, power = 2) => harmonic((k) => (k <= amps.length ? amps[k - 1] : amps[amps.length - 1] * (amps.length / k) ** power));
 // string plucked at fraction p of its length: modes with a node at p are missing
-const pluck = (position, power) => (k) => Math.abs(Math.sin(Math.PI * k * position)) / Math.pow(k, power);
+const pluck = (position, power) => (k) => Math.abs(Math.sin(Math.PI * k * position)) / k ** power;
 // Phases for the textbook waveforms (sine-series convention: 0 = sin, π/2 = cos).
 const HALF_PI = Math.PI / 2;
 // triangle: sin terms with alternating sign, + − + − on harmonics 1, 3, 5, 7…
@@ -134,9 +134,9 @@ const powers = (base) => {
   return result;
 };
 // amplitudes listed, then each further one `k` times the one before (length comes from the ratios)
-const decay = (amps, factor) => Array.from({ length: MAX_PARTIALS }, (_, i) => (i < amps.length ? amps[i] : amps[amps.length - 1] * Math.pow(factor, i - amps.length + 1)));
+const decay = (amps, factor) => Array.from({ length: MAX_PARTIALS }, (_, i) => (i < amps.length ? amps[i] : amps[amps.length - 1] * factor ** (i - amps.length + 1)));
 // amplitudes listed, then a power-law tail ∝ 1/i^p in partial index
-const tail = (amps, count, power) => Array.from({ length: count }, (_, i) => (i < amps.length ? amps[i] : amps[amps.length - 1] * Math.pow(amps.length / (i + 1), power)));
+const tail = (amps, count, power) => Array.from({ length: count }, (_, i) => (i < amps.length ? amps[i] : amps[amps.length - 1] * (amps.length / (i + 1)) ** power));
 
 // Spectra are idealised approximations meant for comparing shapes, not measurements.
 // A preset's envelope (see createSynth): attack, decay and release in seconds, sustain 0…1,
@@ -167,10 +167,10 @@ export const PRESET_GROUPS = [
     items: {
       Flute: [list([1, 0.55, 0.3, 0.14, 0.09, 0.05, 0.03, 0.02]), 'Strong fundamental and 2nd harmonic, falling off quickly.', envelope(0.08, 1, 0.9, 0.15, 0.6)],
       Recorder: [list([1, 0.18, 0.12, 0.04, 0.03, 0.02]), 'Almost a sine wave, with a few faint upper harmonics.', envelope(0.04, 1, 0.9, 0.1, 0.5)],
-      Clarinet: [harmonic((k) => (k % 2 ? 1 / Math.pow(k, 0.7) : 0.06 / k)), 'Strong odd harmonics with faint even ones.', envelope(0.04, 1, 0.9, 0.12, 0.5)],
+      Clarinet: [harmonic((k) => (k % 2 ? 1 / k ** 0.7 : 0.06 / k)), 'Strong odd harmonics with faint even ones.', envelope(0.04, 1, 0.9, 0.12, 0.5)],
       Oboe: [list([0.45, 0.75, 1, 0.95, 0.7, 0.5, 0.45, 0.3, 0.22, 0.15, 0.1, 0.08, 0.05, 0.04]), 'Weak fundamental with a formant peak around the 3rd–4th harmonics: nasal and reedy.', envelope(0.04, 1, 0.9, 0.1, 0.5)],
       Bassoon: [list([0.35, 0.6, 0.75, 0.95, 1, 0.8, 0.55, 0.4, 0.3, 0.22, 0.15, 0.1, 0.07, 0.05]), 'Low reed with a weak fundamental; the energy peaks around the 5th harmonic.', envelope(0.05, 1, 0.9, 0.12, 0.5)],
-      Trumpet: [harmonic((k) => Math.pow(k, 0.9) * Math.exp(-0.32 * (k - 1))), 'Bright brass: harmonics rise to a peak around the 3rd, then fall away slowly.', envelope(0.03, 0.8, 0.8, 0.12, 0.6)],
+      Trumpet: [harmonic((k) => k ** 0.9 * Math.exp(-0.32 * (k - 1))), 'Bright brass: harmonics rise to a peak around the 3rd, then fall away slowly.', envelope(0.03, 0.8, 0.8, 0.12, 0.6)],
       Horn: [harmonic((k) => k * Math.exp(-0.6 * (k - 1))), 'Darker brass: energy concentrated in the first three harmonics.', envelope(0.06, 1, 0.85, 0.2, 0.6)],
     },
   },
@@ -193,7 +193,7 @@ export const PRESET_GROUPS = [
     name: 'Keys',
     about: 'Keyboard instruments.',
     items: {
-      Piano: [{ ...harmonic((k) => 1 / Math.pow(k, 1.1)), B: 0.0012 }, 'Harmonic amplitudes with string stiffness (B), so upper partials run sharp.', envelope(0.003, 6, 0, 0.4, 1)],
+      Piano: [{ ...harmonic((k) => 1 / k ** 1.1), B: 0.0012 }, 'Harmonic amplitudes with string stiffness (B), so upper partials run sharp.', envelope(0.003, 6, 0, 0.4, 1)],
       Harpsichord: [{ ...harmonic(pluck(0.08, 1)), B: 0.0001 }, 'Plucked very close to the end of the string: many strong harmonics, bright and twangy.', envelope(0.002, 3, 0, 0.25, 0.8)],
       Organ: [harmonic((k) => ({ 1: 1, 2: 0.8, 3: 0.6, 4: 0.7, 6: 0.4, 8: 0.5, 10: 0.15, 12: 0.2, 16: 0.15 })[k] || 0), 'Drawbar-style harmonics at octaves, 12ths and 15ths.', envelope(0.03, 1, 1, 0.08, 0.3)],
       'Pipe organ': [list([1, 0.45, 0.3, 0.18, 0.12, 0.08, 0.05, 0.04, 0.03, 0.02]), 'Principal (diapason) flue pipe: strong fundamental, smoothly falling harmonics.', envelope(0.06, 1, 1, 0.15, 0.3)],
@@ -275,7 +275,7 @@ export function setRatios(inst, ratios, amps) {
 // Ratio + naming helpers
 
 export const centsOf = (ratio) => 1200 * Math.log2(ratio);
-export const ratioOf = (cents) => Math.pow(2, cents / 1200);
+export const ratioOf = (cents) => 2 ** (cents / 1200);
 
 function gcd(a, b) {
   while (b) [a, b] = [b, a % b];
