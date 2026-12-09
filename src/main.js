@@ -10,6 +10,7 @@ import { createInstrumentEditor, instrumentEditorSetF0 } from './instrument.js';
 import { createDyadCurve, dyadCurveUpdate, dyadCurveSetMarkers, DYAD_SAMPLES } from './curve.js';
 import { COLOURS, colourAlpha } from './colours.js';
 import { valleysFind } from './valleys.js';
+import { createScope, scopeToggle, scopeUpdate } from './scope.js';
 import {
   createTunerPad, tunerPadRecenter, tunerPadSetSpan, tunerPadFollowPin, tunerPadUpdate, tunerPadDraw, TRIADS, DYADS,
 } from './tuner.js';
@@ -724,6 +725,16 @@ function updateTuner() {
   }
 }
 
+const scope = createScope($('scope-canvas'), localStorage.getItem('scopeView') === 'spectrum' ? 'spectrum' : 'wave');
+const scopeButton = $('scope');
+const scopeLabel = () => scopeButton.setAttribute('aria-label', scope.view === 'wave' ? 'Output waveform: click for the spectrum' : 'Output spectrum: click for the waveform');
+scopeLabel();
+scopeButton.addEventListener('click', () => {
+  scopeToggle(scope);
+  localStorage.setItem('scopeView', scope.view);
+  scopeLabel();
+});
+
 // ---------------------------------------------------------------- loop
 applyMode();
 applyRef();
@@ -757,5 +768,6 @@ function loop() {
   updateReadout();
   updateTuner();
   envelopeViewUpdate(envelope, timbre, state.f0, timbreVersion);
+  scopeUpdate(scope, synth);
 }
 requestAnimationFrame(loop);

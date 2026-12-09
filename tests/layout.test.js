@@ -46,6 +46,8 @@ suite('Layout', () => {
     assertTrue(sameRow(app, '#wave-canvas', '#left-title'), 'the waveform sits on the Timbre title row');
     assertTrue(footFits(app, '#left') && footFits(app, '#right'), 'each panel foot is one row ending in a small Stop');
     assertTrue(dockedProperly(app), 'the Dyad curve is docked under the landscape');
+    const scope = appBox(app, '#scope'), toggle = appBox(app, '#stage-btn'), brand = appBox(app, '#about-btn');
+    assertTrue(scope.shown && sameRow(app, '#scope', '#stage-btn') && scope.left > brand.right && scope.right <= toggle.left, 'the output scope sits in the top bar, just before Hide landscape');
     assertTrue(appBox(app, '#scene').height > 400, `the 3D view keeps most of the height (${appBox(app, '#scene').height} px)`);
   });
 
@@ -81,12 +83,14 @@ suite('Layout', () => {
     assertTrue(dockedProperly(app), 'Show landscape: docked again');
   });
 
-  test('narrowest middle width (621×800): the top bar fits, longer button labels and all', async () => {
+  test('narrowest middle width (621×800): the top bar fits, output scope and longer button labels and all', async () => {
     const app = await appOpen({ width: 621, height: 800 });
     const nav = appBox(app, '#nav');
-    const items = ['#about-btn', '.nav-tabs', '#stage-btn', '#stop-btn', '#help-btn'].map((selector) => appBox(app, selector));
+    const items = ['#about-btn', '.nav-tabs', '#scope', '#stage-btn', '#stop-btn', '#help-btn'].map((selector) => appBox(app, selector));
     assertTrue(items.every((box) => box.shown && box.right <= nav.right && Math.abs(box.top - items[0].top) < 8), 'every item shown, on one row, inside the bar');
     assertTrue(items.every((box, i) => i === 0 || box.left >= items[i - 1].right), 'no overlaps');
+    const tabs = app.document.querySelector('.nav-tabs');
+    assertTrue(tabs.scrollWidth <= tabs.clientWidth, `the panel tabs aren't cut off (${tabs.scrollWidth} px in ${tabs.clientWidth})`);
   });
 
   test('phone on its side (844×340): half and half, one-row panel header with the waveform', async () => {
@@ -117,9 +121,20 @@ suite('Layout', () => {
     assertTrue(appBox(app, '#stop-btn').right <= 375, 'Stop fits in the bar');
     assertTrue(footFits(app, '#left'), 'Timbre foot: one row ending in a small Stop');
     assertTrue(!curveDocked(app), 'the Dyad curve is in the Timbre panel');
+    assertTrue(!displayed(app, '#scope'), 'no room for the output scope');
     appClick(app, '.nav-tabs [data-panel=right]');
     await appFrames(app, 1);
     assertTrue(footFits(app, '#right'), 'Harmony foot: one row ending in a small Stop');
+  });
+
+  test('large phone (430×932): the output scope fits in the top bar beside Stop', async () => {
+    const app = await appOpen({ width: 430, height: 932 });
+    const nav = appBox(app, '#nav');
+    const items = ['#about-btn', '.nav-tabs', '#scope', '#stop-btn', '#help-btn'].map((selector) => appBox(app, selector));
+    assertTrue(items.every((box) => box.shown && box.right <= nav.right && Math.abs(box.top - items[0].top) < 8), 'every item shown, on one row, inside the bar');
+    assertTrue(items.every((box, i) => i === 0 || box.left >= items[i - 1].right), 'no overlaps');
+    const tabs = app.document.querySelector('.nav-tabs');
+    assertTrue(tabs.scrollWidth <= tabs.clientWidth, `the panel tabs aren't cut off (${tabs.scrollWidth} px in ${tabs.clientWidth})`);
   });
 
   test('the docked Dyad curve folds down to its title and Root slider, and stays folded', async () => {
