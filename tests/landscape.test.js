@@ -1,7 +1,7 @@
 // The landscape modes and the pin, read through the readout and the tuner's number fields
 // (which the frame loop keeps up to date).
 
-import { suite, test, assertTrue, assertEqual, appOpen, appClose, appFrames, appWaitFor, appQuery, appClick, appKey, appSetSlider } from './runner.js';
+import { suite, test, assertTrue, assertEqual, appOpen, appClose, appFrames, appWaitFor, appQuery, appClick, appKey, appSetSlider, appBox } from './runner.js';
 
 const tuner = (app) => ({ x: app.document.getElementById('tune-x').value, y: app.document.getElementById('tune-y').value });
 // the Root slider's position for a frequency (it spans 55 Hz … 880 Hz on a log scale)
@@ -83,5 +83,32 @@ suite('Landscape', () => {
     await dragAcross(app, 80, 1);
     assertEqual(JSON.stringify(tuner(app)), JSON.stringify(back), 'a middle-button drag leaves the pin alone');
     assertTrue(label() !== labelBefore, 'and turns the view (the axis labels move)');
+  });
+
+  test("a gold needle on the legend shows the pinned chord's roughness", async () => {
+    const app = await appOpen();
+    appClick(app, '#mode button[data-mode="0"]');
+    const needle = appQuery(app, '#legend-needle');
+    const at = () => +app.window.getComputedStyle(needle).getPropertyValue('--at');
+    const pinAt = async (lower, upper) => {
+      for (const [id, value] of [['tune-x', lower], ['tune-y', upper]]) {
+        const input = appQuery(app, `#${id}`);
+        input.value = value;
+        input.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+      }
+      await appWaitFor(app, () => !needle.hidden, { message: 'the needle' });
+      await appFrames(app, 2);
+      await Promise.all(needle.getAnimations().map((animation) => animation.finished)); // it glides
+      return at();
+    };
+    const octaves = await pinAt(1200, 1200); // 1:2:4, about as smooth as this landscape gets
+    const major = await pinAt(386.3, 315.6); // 4:5:6, a valley
+    const nearMajor = await pinAt(350, 350); // just off it, between two valleys
+    const cluster = await pinAt(100, 100); // two semitones stacked: rough
+    assertTrue(octaves < 0.15, `octaves sit at the consonant end (${octaves.toFixed(2)})`);
+    assertTrue(major < nearMajor && nearMajor < cluster, `the major triad smoother than its neighbour, the cluster roughest (${[major, nearMajor, cluster].map((value) => value.toFixed(2)).join(' < ')})`);
+    assertTrue(cluster > 0.75, `a semitone cluster sits toward the rough end (${cluster.toFixed(2)})`);
+    const bar = appBox(app, '#legend i'), mark = appBox(app, needle);
+    assertTrue(Math.abs((mark.left + mark.right) / 2 - (bar.left + cluster * bar.width)) < 1.5, 'the needle stands at that point on the bar');
   });
 });

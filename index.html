@@ -91,11 +91,17 @@
         </section>
 
         <section id="sec-curve">
-          <h2>Dyad curve</h2>
+          <div class="section-head">
+            <h2>Dyad curve</h2>
+            <span class="seg inline mini" id="curve-play" role="group" aria-label="What holding the curve plays">
+              <button data-play="drone" data-tip="Drone: hold on the curve to drone the root with the interval under the pointer, and slide to change it. A quick click plays a note.">Drone</button>
+              <button data-play="note" data-tip="Note: a press on the curve plays the root with the interval under the pointer as a note of the instrument, held until you let go, then fading with its release. A quick click holds it for 1.5 s.">Note</button>
+            </span>
+          </div>
           <button id="curve-fold" class="fold" aria-expanded="true" aria-controls="curve" data-tip="Fold the curve away to give the landscape more room, or unfold it. The Root slider stays."><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg></button>
-          <canvas id="curve" data-tip="Roughness of two notes as the interval above the root grows. Gold labels are local minima, named by the nearest simple ratio. Hold the mouse down on the curve to drone the root with the interval under the pointer, and slide to change it; on a label, it starts on exactly that interval. A quick click plays it as a note. On the Dyad × register landscape, the mint line across the surface is the slice this curve shows."></canvas>
+          <canvas id="curve" data-tip="Roughness of two notes as the interval above the root grows. Gold labels are local minima, named by the nearest simple ratio. Hold the mouse down on the curve to hear the root with the interval under the pointer: as a drone that follows as you slide (Drone), or as a note of the instrument, held until you let go (Note). On a label, exactly that interval. A quick click plays it as a note either way. On the Dyad × register landscape, the mint line across the surface is the slice this curve shows."></canvas>
           <label class="ctl" data-tip="Frequency of the lowest note. Roughness depends on register because the ear's critical bandwidth does, so the curve's valleys shift as the root moves. It also sets the pitch of every note played and the triad landscape; on the Dyad × register landscape it moves the pin to that root."><span>Root</span><input id="f0" type="range" min="0" max="1" step="0.001" data-wheel="0.020833333333" data-wheel-name="semitone" /><output id="f0-out"></output></label>
-          <p class="note">Roughness of two notes against the root. Gold labels are local minima, named by the nearest simple ratio. Hold anywhere on the curve to drone that interval, and slide to change it; holding a label starts on exactly its ratio. A quick tap plays it as a note.</p>
+          <p class="note">Roughness of two notes against the root. Gold labels are local minima, named by the nearest simple ratio. Hold anywhere on the curve to hear that interval: as a drone you can slide along (Drone), or as a held note (Note). Holding a label plays exactly its ratio; a quick tap plays a note.</p>
         </section>
 
         <section id="sec-envelope">
@@ -136,8 +142,8 @@
         </div>
         <div id="topbar">
           <div class="hud-left">
-            <div id="legend" data-tip="Surface colour: roughness relative to the rest of the landscape.">
-              <span>consonant</span><i></i><span>rough</span>
+            <div id="legend" data-tip="Surface colour: roughness relative to the rest of the landscape. The gold needle marks where the pinned chord falls on it.">
+              <span>consonant</span><i><b id="legend-needle" hidden></b></i><span>rough</span>
             </div>
           </div>
           <div class="hud-right">

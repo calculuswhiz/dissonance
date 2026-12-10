@@ -179,6 +179,28 @@ suite('Layout', () => {
     }
   });
 
+  test("the Dyad curve's Drone / Note switch sits on its title row, docked or in the panel, and is remembered", async () => {
+    const played = (app) => appQuery(app, '#curve-play .on')?.dataset.play;
+    for (const [width, height] of [[1280, 800], [375, 812]]) {
+      const app = await appOpen({ width, height });
+      if (width === 375) {
+        appClick(app, '.nav-tabs [data-panel=left]');
+        appQuery(app, '#sec-curve').scrollIntoView();
+        await appFrames(app, 1);
+      }
+      const head = appBox(app, '#sec-curve h2'), choice = appBox(app, '#curve-play'), section = appBox(app, '#sec-curve');
+      assertTrue(choice.shown && Math.abs((choice.top + choice.bottom) / 2 - (head.top + head.bottom) / 2) < 4 && choice.left > head.right && choice.right <= section.right, `on the title row, inside the section, at ${width}×${height}`);
+      appClose(app);
+    }
+    let app = await appOpen();
+    assertEqual(played(app), 'drone', 'drone to start with');
+    appClick(app, '#curve-play [data-play="note"]');
+    assertEqual(played(app), 'note', 'Note picked');
+    appClose(app);
+    app = await appOpen({ keepStorage: true });
+    assertEqual(played(app), 'note', 'still Note after a reload');
+  });
+
   test('the docked Dyad curve folds down to its title and Root slider, and stays folded', async () => {
     let app = await appOpen({ width: 1280, height: 800 });
     const sceneBefore = appBox(app, '#scene').height;

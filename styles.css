@@ -447,7 +447,7 @@ kbd {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: 'title root fold' 'curve curve curve';
     align-items: center; column-gap: 16px; padding: 7px 14px 6px 16px;
 
-    h2 { grid-area: title; margin: 0; }
+    .section-head { grid-area: title; margin: 0; gap: 12px; }
     .ctl { grid-area: root; margin: 0; }
     .fold { grid-area: fold; display: inline-flex; }
     #curve { grid-area: curve; height: clamp(96px, 19vh, 160px); margin-top: 4px; }
@@ -560,12 +560,19 @@ body.curve-docked .panel-nav a[href='#sec-curve'] { display: none; }
   font-size: 11px; color: var(--muted);
 
   i {
-    width: 140px; height: 6px; border-radius: 3px;
+    position: relative; width: 140px; height: 6px; border-radius: 3px;
     background: linear-gradient(90deg, #6bfad6, #218cdb 25%, #45308c 50%, #cc3370 75%, #ffa84d);
 
     @container (max-width: 520px) {
       width: 90px;
     }
+  }
+  /* the pinned chord's roughness, in the pin's gold */
+  #legend-needle {
+    position: absolute; top: -4px; left: calc(var(--at, 0) * 100%); translate: -50% 0;
+    width: 3px; height: 14px; border-radius: 1.5px;
+    background: rgb(255, 209, 107); box-shadow: 0 0 0 1px rgba(12, 14, 19, 0.85);
+    transition: left 0.08s linear;
   }
 }
 #hint {

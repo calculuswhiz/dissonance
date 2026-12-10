@@ -473,6 +473,12 @@ export function rendererComputeDyad(renderer, f0, range, count) {
 export function rendererValueAt({ data, resolution, maxValue }, u, v) {
   return data ? rendererBilinear(data, resolution, u, v) / maxValue : 0;
 }
+// where grid fraction (u, v) falls on the surface's colour scale: 0 (consonant) … 1 (rough),
+// as the surface shader colours it; null before the field is computed
+export function rendererColourAt({ data, resolution, colourLow, colourHigh }, u, v) {
+  if (!data) return null;
+  return Math.min(1, Math.max(0, (rendererBilinear(data, resolution, u, v) - colourLow) / (colourHigh - colourLow)));
+}
 const heightAt = (renderer, u, v) => Math.max(rendererValueAt(renderer, u, v), 0) ** renderer.params.gamma * renderer.params.scale;
 // world position of the surface at grid fraction (u, v), raised by lift
 export function rendererWorldAt(renderer, u, v, lift = 0) {

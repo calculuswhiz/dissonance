@@ -1,7 +1,7 @@
 import {
   createRenderer, rendererSetTimbre, rendererInvalidate, rendererComputeField, rendererComputeRegion, rendererComputeDyad,
   rendererValueAt, rendererWorldAt, rendererOrbit, rendererZoom, rendererZoomLevel, rendererSetZoomLevel, rendererResetCamera, rendererProject,
-  rendererPick, rendererRequestDraw, rendererDrawFrame, rendererFrequencies, rendererAxisAt,
+  rendererPick, rendererRequestDraw, rendererDrawFrame, rendererFrequencies, rendererAxisAt, rendererColourAt,
 } from './renderer.js';
 import {
   createSynth, synthWake, synthRenew, synthSetVolume, synthSetTimbre, synthNoteOn, synthNoteOff, synthPluck, synthStartDrone, synthRetuneDrone, synthStopDrone, synthStopAll, SYNTH_CLICK_HOLD,
@@ -96,20 +96,37 @@ function onTimbreChange() {
 onTimbreChange();
 
 let curveMarkerKey = null; // markers last sent to the curve, so unchanged ones aren't redrawn
-// Held on the curve: a drone of the root and the interval under the pointer, following it
-// along, over any other drone. A tap (shorter than TAP_MS) is played as a click instead.
+// Held on the curve, the root and the interval under the pointer play as (the Drone / Note
+// switch, remembered):
+// - drone: a drone following the pointer along, over any other drone. A tap (shorter than
+//   TAP_MS) is played as a click instead.
+// - note: a note of the instrument, held until let go like the Play buttons' (a tap holds it
+//   for SYNTH_CLICK_HOLD). Sliding leaves it be.
 const dyadFrequencies = (cents) => [state.f0, state.f0 * 2 ** (cents / 1200)];
+let curvePlay = localStorage.getItem('curvePlay') === 'note' ? 'note' : 'drone';
+function setCurvePlay(mode) {
+  curvePlay = mode;
+  localStorage.setItem('curvePlay', mode);
+  for (const button of document.querySelectorAll('#curve-play button')) {
+    button.classList.toggle('on', button.dataset.play === mode);
+    button.setAttribute('aria-pressed', button.dataset.play === mode);
+  }
+}
+setCurvePlay(curvePlay);
+for (const button of document.querySelectorAll('#curve-play button')) button.onclick = () => setCurvePlay(button.dataset.play);
 const curve = createDyadCurve($('curve'), {
   onGrab: (cents) => {
+    if (curvePlay === 'note') return holdStart('curve', synthNoteOn(synth, dyadFrequencies(cents)));
     curveDrone = { cents, since: performance.now() };
     synthStartDrone(synth, dyadFrequencies(cents));
   },
   onDrag: (cents) => {
-    if (!curveDrone) return; // stopped while held
+    if (!curveDrone) return; // a note, or stopped while held
     curveDrone.cents = cents;
     synthRetuneDrone(synth, dyadFrequencies(cents));
   },
   onRelease: () => {
+    holdEnd('curve');
     if (!curveDrone) return;
     const { cents, since } = curveDrone;
     curveDrone = null;
@@ -809,6 +826,19 @@ scopeButton.addEventListener('click', () => {
 // ---------------------------------------------------------------- loop
 applyMode();
 applyRef();
+// The pin's roughness as a needle on the legend, on the surface's colour scale (hidden while
+// the pin is off the landscape).
+const legendNeedle = $('legend-needle');
+let legendNeedleAt = '';
+function updateLegendNeedle() {
+  const pin = renderer.pin;
+  const colourAt = pin ? rendererColourAt(renderer, pin.u, pin.v) : null;
+  const at = colourAt === null ? '' : colourAt.toFixed(4);
+  if (at === legendNeedleAt) return;
+  legendNeedleAt = at;
+  legendNeedle.hidden = !at;
+  if (at) legendNeedle.style.setProperty('--at', at);
+}
 let stageWasHidden = false;
 function loop() {
   requestAnimationFrame(loop); // first, so one failing frame can't freeze everything
@@ -834,6 +864,7 @@ function loop() {
     // gold dots on the valleys; none while the labels wait to be rebuilt
     renderer.points = settlerPending(minimaSettler) ? [] : minima.map((minimum) => rendererWorldAt(renderer, minimum.u, minimum.v, 0.01));
     if (rendererDrawFrame(renderer)) placeLabels(); // labels move only when the view does
+    updateLegendNeedle();
   }
   stageWasHidden = stageHidden;
   updateReadout();
