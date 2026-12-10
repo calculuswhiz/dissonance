@@ -134,21 +134,28 @@ suite('Layout', () => {
     assertTrue(appBox(app, '#stop-btn').right <= 375, 'Stop fits in the bar');
     assertTrue(footFits(app, '#left'), 'Timbre foot: one row ending in a small Stop');
     assertTrue(!curveDocked(app), 'the Dyad curve is in the Timbre panel');
-    assertTrue(!displayed(app, '#scope'), 'no room for the output scope');
+    assertTrue(displayed(app, '#scope'), 'the output scope is in the bar');
+    assertTopBarFits(app);
     appClick(app, '.nav-tabs [data-panel=right]');
     await appFrames(app, 1);
     assertTrue(footFits(app, '#right'), 'Harmony foot: one row ending in a small Stop');
   });
 
-  test('large phone (430×932): the output scope fits in the top bar beside Stop', async () => {
-    const app = await appOpen({ width: 430, height: 932 });
+  test('narrow phone (370×800): the output scope still fits in the top bar, narrowed; narrower, it goes', async () => {
+    let app = await appOpen({ width: 370, height: 800 });
     assertTrue(['#about-btn', '.nav-tabs', '#scope', '#stop-btn', '#help-btn'].every((selector) => displayed(app, selector)), 'the scope and the rest are all in the bar');
     assertTopBarFits(app);
+    const canvasWidth = appBox(app, '#scope-canvas').width;
+    assertTrue(canvasWidth >= 36 && canvasWidth < 48, `the scope gives way first (${canvasWidth} px)`);
     assertTrue(!displayed(app, '#scope .scope-modes'), 'no room for the scope\'s view icons');
+    appClose(app);
+    app = await appOpen({ width: 369, height: 800 });
+    assertTrue(!displayed(app, '#scope'), 'no room for the output scope at 369 px');
+    assertTopBarFits(app);
   });
 
-  test("the output scope's view icons show wherever the top bar has room (from 645 px, and 450 px on phones)", async () => {
-    for (const [width, height] of [[645, 800], [450, 900]]) {
+  test("the output scope's view icons show wherever the top bar has room (from 645 px, and 410 px on phones)", async () => {
+    for (const [width, height] of [[645, 800], [410, 900]]) {
       const app = await appOpen({ width, height });
       assertTrue(displayed(app, '#scope .scope-modes'), `icons shown at ${width} px`);
       assertTopBarFits(app);

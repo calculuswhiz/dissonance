@@ -204,7 +204,7 @@ button, input, textarea { font: inherit; color: inherit; }
   &:hover .scope-modes svg { opacity: 0.8; } /* before the lit ones, which win the tie */
   &[data-view='wave'] svg[data-view='wave'] { stroke: var(--mint); opacity: 1; }
   &[data-view='spectrum'] svg[data-view='spectrum'] { stroke: var(--gold); opacity: 1; }
-  @media (min-width: 645px), (min-width: 450px) and (max-width: 620px) { .scope-modes { display: flex; } }
+  @media (min-width: 645px), (min-width: 410px) and (max-width: 620px) { .scope-modes { display: flex; } }
   &:hover { border-color: var(--line-2); }
   &:focus-visible { outline: 1px solid var(--mint); }
   @media (min-width: 621px) {
@@ -212,10 +212,11 @@ button, input, textarea { font: inherit; color: inherit; }
     + .nav-toggle { margin-left: 0; }
   }
   @media (max-width: 980px) { canvas { width: 60px; } } /* the panel tabs need the room */
-  /* phones: only the widest have room beside the three tabs */
-  @media (min-width: 430px) and (max-width: 620px) {
-    display: flex;
-    canvas { width: 48px; }
+  /* phones: it takes what the tabs leave, up to its middle-width size, giving way first
+     when the bar is short. Below 370 px even its narrowest won't fit */
+  @media (min-width: 370px) and (max-width: 620px) {
+    display: flex; flex: 0 1000 auto; min-width: 38px;
+    canvas { flex: 0 1 auto; width: 48px; min-width: 36px; }
     ~ .nav-stop { margin-left: 0; }
   }
 }
@@ -684,7 +685,13 @@ details {
 /* Very narrow: one panel at a time, filling the window, picked with the tabs in the top bar. */
 @media (max-width: 620px) {
   .nav-brand-name { display: none; } /* the info icon stays */
-  .nav-tabs { display: flex; }
+  /* a tighter bar, the tabs just after the info icon, to make room for the output scope */
+  #nav { gap: 8px; padding: 0 12px; }
+  .nav-brand { margin-right: -4px; }
+  .nav-tabs {
+    display: flex; margin: 0;
+    button { padding: 4px 7px; }
+  }
   .nav-toggle { display: none; } /* the Landscape tab takes its place */
   .nav-stop { margin-left: auto; width: 24px; padding: 0; justify-content: center; }
   .nav-stop-label { display: none; } /* the square says it */
