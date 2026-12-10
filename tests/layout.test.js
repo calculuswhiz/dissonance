@@ -28,7 +28,7 @@ const footFits = (app, panel) => {
 // and the panel tabs not cut off. Asserts, so a failure names the width.
 const assertTopBarFits = (app) => {
   const nav = appBox(app, '#nav');
-  const items = ['#about-btn', '.nav-tabs', '#scope', '#stage-btn', '#stop-btn', '#help-btn'].filter((selector) => displayed(app, selector)).map((selector) => appBox(app, selector));
+  const items = ['#about-btn', '.nav-tabs', '#scope', '#stop-btn', '#stage-btn', '#help-btn'].filter((selector) => displayed(app, selector)).map((selector) => appBox(app, selector));
   // one row: centred on one line (the brand fills the bar's height, the rest are shorter)
   const middle = (box) => (box.top + box.bottom) / 2;
   assertTrue(items.every((box) => box.shown && box.left >= nav.left && box.right <= nav.right && Math.abs(middle(box) - middle(items[0])) < 4), 'every item shown, on one row, inside the bar');
@@ -59,8 +59,9 @@ suite('Layout', () => {
     assertTrue(sameRow(app, '#wave-canvas', '#left-title'), 'the waveform sits on the Timbre title row');
     assertTrue(footFits(app, '#left') && footFits(app, '#right'), 'each panel foot is one row ending in a small Stop');
     assertTrue(dockedProperly(app), 'the Dyad curve is docked under the landscape');
-    const scope = appBox(app, '#scope'), toggle = appBox(app, '#stage-btn'), brand = appBox(app, '#about-btn');
-    assertTrue(scope.shown && sameRow(app, '#scope', '#stage-btn') && scope.left > brand.right && scope.right <= toggle.left, 'the output scope sits in the top bar, just before Hide landscape');
+    const scope = appBox(app, '#scope'), stop = appBox(app, '#stop-btn'), toggle = appBox(app, '#stage-btn'), brand = appBox(app, '#about-btn');
+    assertTrue(scope.shown && sameRow(app, '#scope', '#stop-btn') && scope.left > brand.right, 'the output scope sits in the top bar');
+    assertTrue(stop.left - scope.right >= 4 && stop.left - scope.right <= 10 && stop.right < toggle.left, 'Stop right beside it, then Hide landscape');
     assertTrue(displayed(app, '#scope .scope-modes'), 'with icons for its two views');
     const icons = appQueryAll(app, '#scope svg');
     await Promise.all(icons.flatMap((icon) => icon.getAnimations().map((animation) => animation.finished))); // they fade in as the app starts
@@ -118,7 +119,7 @@ suite('Layout', () => {
 
   test('narrowest middle width (621×800): the top bar fits, output scope and longer button labels and all', async () => {
     const app = await appOpen({ width: 621, height: 800 });
-    assertTrue(['#about-btn', '.nav-tabs', '#scope', '#stage-btn', '#stop-btn', '#help-btn'].every((selector) => displayed(app, selector)), 'the scope and the rest are all in the bar');
+    assertTrue(['#about-btn', '.nav-tabs', '#scope', '#stop-btn', '#stage-btn', '#help-btn'].every((selector) => displayed(app, selector)), 'the scope and the rest are all in the bar');
     assertTopBarFits(app);
     assertTrue(!displayed(app, '#scope .scope-modes'), 'no room for the scope\'s view icons');
   });
