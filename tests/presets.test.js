@@ -34,6 +34,7 @@ suite('Presets', () => {
     for (const name of ['Guitar', 'Resonator guitar', 'Banjo', 'Mandolin', 'Ukulele', 'Sitar', 'Harp']) assertTrue(names('Strings').includes(name), `Strings has ${name}`);
     assertTrue(names('Percussion').includes('Hammered dulcimer'), 'Percussion has Hammered dulcimer');
     assertTrue(names('Percussion').includes('Singing bowl'), 'Percussion has Singing bowl');
+    assertTrue(names('Percussion').includes('Wood block'), 'Percussion has Wood block');
   });
 
   test('the Waves presets ring on with a low sustain; Synthetic ones hold', () => {

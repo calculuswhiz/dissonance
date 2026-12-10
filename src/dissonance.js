@@ -122,6 +122,9 @@ const resonance = (ampAt, centre, width, gain) => (k) => ampAt(k) * (1 + gain * 
 const RATIO_CAP = 24;
 // free-free bar: mode n at (β_n / β_1)², β ≈ (n + ½)π above the 5th
 const FREE_BAR = [4.73004, 7.8532, 10.99561, 14.13717, 17.27876, 20.42035].map((beta) => +((beta / 4.73004) ** 2).toFixed(3));
+// uniform wooden bar: its six lowest modes, from John Bower's list (Csound manual, "Modal
+// Frequency Ratios"). Lower than a metal bar's (2.76, 5.40…): wood is soft in shear.
+const WOODEN_BAR = [1, 2.572, 4.644, 6.984, 9.723, 12];
 // Himalayan singing bowl, 180 mm, 934 g: its seven lowest modes, measured in Hz by John
 // Bower (Csound manual, "Modal Frequency Ratios")
 const SINGING_BOWL = [221, 614, 1145, 1804, 2577, 3456, 4419].map((frequency) => +(frequency / 221).toFixed(3));
@@ -201,11 +204,12 @@ export const PRESET_GROUPS = [
   },
   {
     name: 'Percussion',
-    about: 'Bars, bells, bowls, drums and struck strings, mostly inharmonic.',
+    about: 'Bars, blocks, bells, bowls, drums and struck strings, mostly inharmonic.',
     items: {
       'Free bar': [explicit(FREE_BAR, decay([1, 0.6, 0.35, 0.2, 0.1], 0.5)), 'Modes of an untuned free bar (1, 2.76, 5.40, 8.93, 13.3, 18.6), the six that fit below 24×. Strongly inharmonic.', envelope(0.002, 2, 0, 2, 1.2)],
       Marimba: [explicit([1, 3.93, 9.98, 16.5], [1, 0.45, 0.18, 0.07]), 'Bar tuned so its overtones sit near 4× and 10× the fundamental; the untuned 4th mode (≈16.5×) is approximate.', envelope(0.003, 1.2, 0, 1.2, 1.5)],
       Xylophone: [explicit([1, 3, 6.1, 10.1, 15.1, 21], decay([1, 0.5, 0.2], 0.5)), 'Bar tuned so its 2nd mode sits a twelfth (3×) above the fundamental; the modes above it are approximate.', envelope(0.002, 0.6, 0, 0.6, 1.2)],
+      'Wood block': [explicit(WOODEN_BAR, [1, 0.6, 0.3, 0.15, 0.08, 0.04]), 'A hollow hardwood block struck with a stick: a dry "tok". Its modes are taken from a uniform wooden bar (1, 2.57, 4.64, 6.98, 9.72, 12), lower than a metal bar\'s because wood is soft in shear, and wood\'s high internal friction kills them within a fraction of a second, the upper ones fastest. The click of the stick and the block\'s hollow cavity are left out. An approximation.', envelope(0.002, 0.25, 0, 0.25, 1.8)],
       Bell: [explicit([0.5, 1, 1.183, 1.506, 2, 2.514, 2.662, 3.011, 4.166, 5.433, 6.79, 8.49, 10.6, 13.3, 16.6, 20.7], decay([0.6, 0.9, 0.7, 0.35, 1, 0.45, 0.3, 0.3, 0.25, 0.15], 0.7)), 'Church-bell partials: hum, prime, minor-third tierce, quint, nominal…; the partials above 5.4× are a smooth approximation.', envelope(0.002, 12, 0, 12, 0.7)],
       'Singing bowl': [explicit(SINGING_BOWL, decay([1, 0.6, 0.35, 0.2], 0.5)), 'Himalayan singing bowl: the measured ring modes of a 180 mm bowl (1, 2.78, 5.18, 8.16, 11.66, 15.64, 20.0×), strongly inharmonic. The amplitudes are an estimate.', envelope(0.004, 20, 0, 20, 0.6)],
       Gamelan: [explicit([1, 1.52, 3.46, 3.92, 6.4, 9.5, 13.2, 17.6, 22.6], decay([1, 0.55, 0.5, 0.35, 0.15], 0.6)), 'Metallophone-like inharmonic partials, a rough stand-in for a gamelan bar; the partials above 6.4× are extrapolated.', envelope(0.003, 5, 0, 5, 0.8)],
