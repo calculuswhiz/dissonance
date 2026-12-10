@@ -149,6 +149,7 @@ suite('Layout', () => {
     assertTrue(appBox(app, '#stop-btn').right <= 375, 'Stop fits in the bar');
     assertTrue(footFits(app, '#left'), 'Timbre foot: one row ending in a small Stop');
     assertTrue(!curveDocked(app), 'the Dyad curve is in the Timbre panel');
+    assertEqual(app.window.getComputedStyle(appQuery(app, '#curve')).touchAction, 'none', 'holding a touch on the curve doesn\'t scroll the panel');
     assertTrue(displayed(app, '#scope'), 'the output scope is in the bar');
     assertTopBarFits(app);
     appClick(app, '.nav-tabs [data-panel=right]');

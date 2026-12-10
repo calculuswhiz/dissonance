@@ -696,6 +696,7 @@ body.curve-docked .panel-nav a[href='#sec-curve'] { display: none; }
 
 #curve {
   display: block; width: 100%; height: 150px; cursor: pointer;
+  touch-action: none; /* a touch here holds an interval: the page doesn't scroll under it */
   transition: opacity 0.15s;
 
   /* waiting to be recomputed after a drag (dimmed only if the wait lasts) */
