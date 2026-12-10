@@ -11,6 +11,7 @@ import './layout.test.js';
 import './landscape.test.js';
 import './valleys.test.js';
 import './scope.test.js';
+import './curve.test.js';
 
 const $ = (id) => document.getElementById(id);
 const parameters = new URLSearchParams(location.search);

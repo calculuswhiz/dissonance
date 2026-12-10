@@ -2,7 +2,7 @@
 //
 // - dyadCurveCompute: roughness across the interval range (DYAD_SAMPLES of it), and its
 //   labelled minima
-// - dyadCurveDraw: pure drawing; returns where the minima labels landed, for clicking
+// - dyadCurveDraw: pure drawing; returns where the minima labels landed, for pressing
 // - createDyadCurve: the curve's state (values, minima, hover / flash) and its pointer handling
 // - dyadCurveUpdate / dyadCurveSetMarkers: act on a curve
 
@@ -193,12 +193,17 @@ export function dyadCurveDraw(context, { width, height }, { values, range, minim
   return hits;
 }
 
-// The curve's state. onPick(cents): a click on the curve (snapped to a nearby minimum)
-// or on a label.
-export function createDyadCurve(canvas, onPick) {
+// The curve's state. A press holds an interval until let go: onGrab(cents) on the press,
+// onDrag(cents) as the pointer slides, onRelease() when it's let go. The interval is the one
+// under the pointer, or exactly a minimum's over its label.
+export function createDyadCurve(canvas, { onGrab, onDrag, onRelease }) {
   const curve = {
     canvas,
-    onPick,
+    onGrab,
+    onDrag,
+    onRelease,
+    pointer: null, // id of the pointer holding an interval
+    held: null, // the interval held, in cents
     values: new Float32Array(DYAD_SAMPLES),
     range: 1200,
     markers: [],
@@ -212,13 +217,31 @@ export function createDyadCurve(canvas, onPick) {
   canvas.addEventListener('pointermove', (event) => {
     curve.hoverLabel = labelAt(curve, event);
     curve.hover = curve.hoverLabel ? curve.hoverLabel.cents : centsAt(curve, event);
+    if (event.pointerId === curve.pointer) {
+      const cents = pickedCents(curve, event);
+      if (cents !== curve.held) curve.onDrag((curve.held = cents));
+    }
     dyadCurvePaint(curve);
   });
   canvas.addEventListener('pointerleave', () => {
     curve.hover = curve.hoverLabel = null;
     dyadCurvePaint(curve);
   });
-  canvas.addEventListener('click', (event) => dyadCurveClick(curve, event));
+  canvas.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || curve.pointer !== null) return;
+    canvas.setPointerCapture(event.pointerId); // keeps holding if the pointer slides off
+    curve.pointer = event.pointerId;
+    const label = labelAt(curve, event);
+    if (label) dyadCurveFlash(curve, label);
+    curve.onGrab((curve.held = pickedCents(curve, event)));
+  });
+  const letGo = (event) => {
+    if (event.pointerId !== curve.pointer) return;
+    curve.pointer = curve.held = null;
+    curve.onRelease();
+  };
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, letGo);
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault()); // a long press is a hold
   new ResizeObserver(() => dyadCurvePaint(curve)).observe(canvas);
   return curve;
 }
@@ -262,23 +285,16 @@ function centsAt({ canvas, range }, event) {
   return Math.min(1, Math.max(0, (event.clientX - rect.left - 4) / (rect.width - 8))) * range;
 }
 
-function dyadCurveClick(curve, event) {
-  const label = labelAt(curve, event);
-  let cents = centsAt(curve, event);
-  if (label) {
-    cents = label.cents;
-    curve.flashed = label;
-    clearTimeout(curve.flashTimer);
-    curve.flashTimer = setTimeout(() => {
-      curve.flashed = null;
-      dyadCurvePaint(curve);
-    }, 450);
+// The interval a pointer picks: a label's minimum, or the one under it.
+const pickedCents = (curve, event) => labelAt(curve, event)?.cents ?? centsAt(curve, event);
+
+// light a pressed label briefly
+function dyadCurveFlash(curve, label) {
+  curve.flashed = label;
+  clearTimeout(curve.flashTimer);
+  curve.flashTimer = setTimeout(() => {
+    curve.flashed = null;
     dyadCurvePaint(curve);
-  } else {
-    // snap to a nearby labelled minimum
-    const tolerance = (12 / curve.canvas.clientWidth) * curve.range;
-    const nearest = curve.minima.find((minimum) => Math.abs(minimum.cents - cents) < tolerance);
-    if (nearest) cents = nearest.cents;
-  }
-  curve.onPick(cents);
+  }, 450);
+  dyadCurvePaint(curve);
 }

@@ -93,7 +93,7 @@
         <section id="sec-curve">
           <h2>Dyad curve</h2>
           <button id="curve-fold" class="fold" aria-expanded="true" aria-controls="curve" data-tip="Fold the curve away to give the landscape more room, or unfold it. The Root slider stays."><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" /></svg></button>
-          <canvas id="curve" data-tip="Roughness of two notes as the interval above the root grows. Gold labels are local minima, named by the nearest simple ratio: click one to play exactly that interval. Clicking the curve plays the interval under the pointer (snapping to a nearby minimum). On the Dyad × register landscape, the mint line across the surface is the slice this curve shows."></canvas>
+          <canvas id="curve" data-tip="Roughness of two notes as the interval above the root grows. Gold labels are local minima, named by the nearest simple ratio. Hold the mouse down on the curve to drone the root with the interval under the pointer, and slide to change it; on a label, it starts on exactly that interval. A quick click plays it as a note. On the Dyad × register landscape, the mint line across the surface is the slice this curve shows."></canvas>
           <label class="ctl" data-tip="Frequency of the lowest note. Roughness depends on register because the ear's critical bandwidth does, so the curve's valleys shift as the root moves. It also sets the pitch of every note played and the triad landscape; on the Dyad × register landscape it moves the pin to that root."><span>Root</span><input id="f0" type="range" min="0" max="1" step="0.001" data-wheel="0.020833333333" data-wheel-name="semitone" /><output id="f0-out"></output></label>
           <p class="note">Roughness of two notes against the root. Gold labels are local minima, named by the nearest simple ratio. Click a label, or anywhere on the curve, to play it.</p>
         </section>
@@ -124,6 +124,11 @@
       <div id="scene">
         <canvas id="gl" data-tip="Drag to orbit, scroll to zoom, click to pin and play a chord."></canvas>
         <div id="labels"></div>
+        <!-- what dragging the landscape does -->
+        <div id="drag-mode" role="group" aria-label="Dragging the landscape">
+          <button data-mode="orbit" aria-label="Drag to orbit" data-tip="Orbit: dragging the landscape turns it; a click pins and plays a chord (D switches). A middle-button drag orbits in either mode."><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 9.6A5.4 5.4 0 1 1 12 4.4" /><path d="M12.6 1.6v3.2H9.4" /></svg></button>
+          <button data-mode="drone" aria-label="Drag to drone" data-tip="Drone: hold on the landscape to drone the chord under the pointer, and drag to move the pin, by ear; letting go stops it. A quick click pins and plays a chord, and a middle-button drag still orbits (D switches)."><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8C3.1 3.5 4.9 3.5 5.8 8S8.5 12.5 10.1 8 12.8 3.5 14.5 8" /></svg></button>
+        </div>
         <div id="zoom" role="group" aria-label="Zoom">
           <button id="zoom-in" aria-label="Zoom in" data-tip="Zoom in.">+</button>
           <div class="zoom-track"><input id="zoom-slider" type="range" min="0" max="100" step="0.1" aria-label="Zoom" data-tip="Zoom: up moves the camera in, down backs it off. Scrolling over the landscape does the same; R resets the view." /></div>
@@ -160,7 +165,9 @@
             </div>
           </div>
         </div>
-        <div id="hint">drag to orbit · scroll to zoom · click to play · <kbd>space</kbd> drone · <kbd>A</kbd> arpeggio · <kbd>←↑↓→</kbd> nudge · <kbd>R</kbd> reset view · <kbd>S</kbd> stop sound</div>
+        <div id="hint">drag to <span class="drag-verb">orbit</span> (<kbd>D</kbd> switches) · scroll to zoom · click to play · <kbd>space</kbd> drone · <kbd>A</kbd> arpeggio · <kbd>←↑↓→</kbd> nudge · <kbd>R</kbd> reset view · <kbd>S</kbd> stop sound</div>
+        <!-- in its place where there's no room for it: click for the same, as a tip -->
+        <span id="hint-chip" data-tip="Drag to orbit (or drone, with the switch at the right), scroll to zoom, click to pin and play a chord. Keys: D switches what dragging does, Space drone, A arpeggio, ←↑↓→ nudge the pin, R reset the view, S stop all sound."><svg viewBox="0 0 16 12" aria-hidden="true"><rect x="0.75" y="0.75" width="14.5" height="10.5" rx="2" /><path d="M3.5 4h1M7.5 4h1M11.5 4h1M3.5 6.5h1M7.5 6.5h1M11.5 6.5h1M5 9h6" /></svg>controls</span>
         <div id="error" hidden></div>
       </div>
       <!-- the Dyad curve docks here, under the landscape, while the landscape is on screen

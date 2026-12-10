@@ -575,12 +575,49 @@ body.curve-docked .panel-nav a[href='#sec-curve'] { display: none; }
     display: none;
   }
 }
+/* where the hint has no room: a small chip in its place that opens it as a tip */
+#hint-chip {
+  display: none; position: absolute; left: 50%; bottom: 10px; translate: -50% 0;
+  align-items: center; gap: 5px; height: 22px; padding: 0 9px 0 7px; border-radius: 11px;
+  border: 1px solid var(--line-2); background: rgba(15, 18, 24, 0.85); backdrop-filter: blur(6px);
+  font-size: 11px; color: var(--muted); cursor: help; white-space: nowrap;
+
+  svg { width: 14px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; }
+  &:hover { color: var(--text); border-color: var(--muted); }
+  @container (max-width: 520px) or (max-height: 520px) {
+    display: inline-flex;
+  }
+}
 /* Zoom: a vertical slider (a rotated horizontal one, which every browser can style and drag)
    between + and − buttons, in the landscape's top-right corner just under the buttons there
    (main.js measures where they end, as they wrap with the width). It shortens to fit. */
-#zoom {
-  --zoom-length: clamp(64px, 100cqh - var(--hud-bottom, 50px) - 100px, 140px);
+/* Orbit / Drone: what a drag on the landscape does. In the top-right corner under the buttons
+   there, with the zoom control under it. */
+#drag-mode {
   position: absolute; right: 14px; top: calc(var(--hud-bottom, 50px) + 8px);
+  display: flex; flex-direction: column; gap: 2px; padding: 2px;
+  border: 1px solid var(--line-2); border-radius: 8px;
+  background: rgba(15, 18, 24, 0.85); backdrop-filter: blur(6px);
+
+  button {
+    display: flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+    color: var(--muted); cursor: pointer;
+
+    &:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+    &[aria-pressed='true'] { background: var(--line-2); color: var(--mint); }
+  }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+  /* short: beside the zoom control rather than above it, which needs the height */
+  @container (max-height: 360px) { right: 56px; }
+}
+#zoom {
+  --zoom-length: clamp(64px, 100cqh - var(--hud-bottom, 50px) - 172px, 140px);
+  position: absolute; right: 14px; top: calc(var(--hud-bottom, 50px) + 80px); /* under Orbit / Drone */
+  @container (max-height: 360px) {
+    --zoom-length: clamp(64px, 100cqh - var(--hud-bottom, 50px) - 100px, 140px);
+    top: calc(var(--hud-bottom, 50px) + 8px);
+  }
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px;
   border: 1px solid var(--line-2); border-radius: 8px;
   background: rgba(15, 18, 24, 0.85); backdrop-filter: blur(6px);

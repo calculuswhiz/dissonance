@@ -1,11 +1,29 @@
 // The landscape modes and the pin, read through the readout and the tuner's number fields
 // (which the frame loop keeps up to date).
 
-import { suite, test, assertEqual, appOpen, appWaitFor, appClick, appSetSlider } from './runner.js';
+import { suite, test, assertTrue, assertEqual, appOpen, appClose, appFrames, appWaitFor, appQuery, appClick, appKey, appSetSlider } from './runner.js';
 
 const tuner = (app) => ({ x: app.document.getElementById('tune-x').value, y: app.document.getElementById('tune-y').value });
 // the Root slider's position for a frequency (it spans 55 Hz … 880 Hz on a log scale)
 const rootPosition = (frequency) => Math.log2(frequency / 55) / 4;
+const pressed = (app) => appQuery(app, '#drag-mode [aria-pressed="true"]')?.dataset.mode;
+// a mouse drag across the landscape, from its centre to `dx` px right, with the left button
+// (or `button`: 1 for the middle). Pointer capture is stubbed: synthetic pointers can't be captured.
+async function dragAcross(app, dx, button = 0) {
+  const canvas = appQuery(app, '#gl');
+  canvas.setPointerCapture = () => {};
+  const rect = canvas.getBoundingClientRect();
+  const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+  const pointer = (type, clientX) => canvas.dispatchEvent(new app.window.PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX, clientY: y, button: type === 'pointermove' ? -1 : button, buttons: type === 'pointerup' ? 0 : button === 1 ? 4 : 1 }));
+  pointer('pointerdown', x);
+  await appFrames(app, 1);
+  for (let step = 1; step <= 4; step++) {
+    pointer('pointermove', x + (dx * step) / 4);
+    await appFrames(app, 1);
+  }
+  pointer('pointerup', x + dx);
+  await appFrames(app, 2);
+}
 
 suite('Landscape', () => {
   test('on Dyad × register the pin starts at the Root and follows the Root slider', async () => {
@@ -31,5 +49,39 @@ suite('Landscape', () => {
     const after = tuner(app);
     assertEqual(after.x, before.x, 'lower interval');
     assertEqual(after.y, before.y, 'upper interval');
+  });
+
+  test('the Orbit / Drone switch (and D) sets what a drag does, and is remembered', async () => {
+    let app = await appOpen();
+    assertEqual(pressed(app), 'orbit', 'orbit to start with');
+    appKey(app, 'd');
+    assertEqual(pressed(app), 'drone', 'D switches to drone');
+    assertTrue(appQuery(app, '#gl').dataset.tip.startsWith('Hold to drone') && appQuery(app, '#hint .drag-verb').textContent === 'drone', 'the landscape\'s tip and hint say so');
+    appClose(app);
+    app = await appOpen({ keepStorage: true });
+    assertEqual(pressed(app), 'drone', 'still drone after a reload');
+    appClick(app, '#drag-mode [data-mode="orbit"]');
+    assertEqual(pressed(app), 'orbit', 'the Orbit button switches back');
+  });
+
+  test('dragging the landscape orbits in orbit mode, and drags the pin in drone mode (but a middle drag orbits)', async () => {
+    const app = await appOpen();
+    appClick(app, '#mode button[data-mode="0"]');
+    await appWaitFor(app, () => tuner(app).x !== '', { message: 'the tuner to show the pin' });
+    const start = tuner(app);
+    await dragAcross(app, 80);
+    assertEqual(JSON.stringify(tuner(app)), JSON.stringify(start), 'orbiting leaves the pin alone');
+    appClick(app, '#drag-mode [data-mode="drone"]');
+    await dragAcross(app, 60);
+    const moved = tuner(app);
+    assertTrue(moved.x !== start.x || moved.y !== start.y, `the pin moved with the pointer (${start.x}, ${start.y} → ${moved.x}, ${moved.y})`);
+    await dragAcross(app, -60);
+    const back = tuner(app);
+    assertTrue(JSON.stringify(back) !== JSON.stringify(moved), 'and again, back the other way');
+    const label = () => JSON.stringify(appQuery(app, '#labels > *').getBoundingClientRect());
+    const labelBefore = label();
+    await dragAcross(app, 80, 1);
+    assertEqual(JSON.stringify(tuner(app)), JSON.stringify(back), 'a middle-button drag leaves the pin alone');
+    assertTrue(label() !== labelBefore, 'and turns the view (the axis labels move)');
   });
 });

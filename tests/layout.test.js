@@ -65,6 +65,21 @@ suite('Layout', () => {
     const lit = icons.filter((icon) => app.window.getComputedStyle(icon).opacity === '1').map((icon) => icon.dataset.view);
     assertEqual(lit.join(), appQuery(app, '#scope').dataset.view, 'the lit icon is the view shown');
     assertTrue(appBox(app, '#scene').height > 400, `the 3D view keeps most of the height (${appBox(app, '#scene').height} px)`);
+    assertTrue(shown(app, '#hint') && !displayed(app, '#hint-chip'), 'the landscape\'s controls are spelled out under it');
+  });
+
+  test('where the landscape has no room for its controls hint, a chip in its place opens it', async () => {
+    for (const [width, height] of [[375, 812], [844, 340]]) {
+      const app = await appOpen({ width, height });
+      assertTrue(!displayed(app, '#hint'), `no room for the hint at ${width}×${height}`);
+      const chip = appBox(app, '#hint-chip'), scene = appBox(app, '#scene');
+      assertTrue(chip.shown && chip.left >= scene.left && chip.right <= scene.right && chip.bottom <= scene.bottom, 'the chip sits inside the landscape');
+      appClick(app, '#hint-chip');
+      await appFrames(app, 1);
+      const tip = appQuery(app, '#tip');
+      assertTrue(tip.matches(':popover-open') && tip.textContent.includes('Space drone'), 'a click opens the controls as a tip');
+      appClose(app);
+    }
   });
 
   test('narrower desktop (1000×800): 280 px panels keep the waveform on the title row', async () => {

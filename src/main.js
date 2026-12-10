@@ -57,6 +57,8 @@ const state = {
 let timbre = null;
 let timbreVersion = 0;
 let padDrone = false; // temporary drone while dragging the tuner pad
+let curveDrone = null; // { cents, since } while the mouse is held on the dyad curve
+let surfaceDrone = null; // { since } while the pointer is held on the landscape in drone mode
 
 // ---------------------------------------------------------------- settling
 // Work too slow to redo on every step of a drag (the valley labels, and the dyad curve when
@@ -94,9 +96,27 @@ function onTimbreChange() {
 onTimbreChange();
 
 let curveMarkerKey = null; // markers last sent to the curve, so unchanged ones aren't redrawn
-const curve = createDyadCurve($('curve'), (cents) => {
-  const frequencies = state.mode === 0 ? [state.f0, state.f0 * 2 ** (cents / 1200)] : [state.f0, state.f0 * 2 ** (cents / 1200)];
-  synthPluck(synth, frequencies);
+// Held on the curve: a drone of the root and the interval under the pointer, following it
+// along, over any other drone. A tap (shorter than TAP_MS) is played as a click instead.
+const dyadFrequencies = (cents) => [state.f0, state.f0 * 2 ** (cents / 1200)];
+const curve = createDyadCurve($('curve'), {
+  onGrab: (cents) => {
+    curveDrone = { cents, since: performance.now() };
+    synthStartDrone(synth, dyadFrequencies(cents));
+  },
+  onDrag: (cents) => {
+    if (!curveDrone) return; // stopped while held
+    curveDrone.cents = cents;
+    synthRetuneDrone(synth, dyadFrequencies(cents));
+  },
+  onRelease: () => {
+    if (!curveDrone) return;
+    const { cents, since } = curveDrone;
+    curveDrone = null;
+    if (state.drone || padDrone || surfaceDrone) synthRetuneDrone(synth, frequenciesOf(focus())); // back to the chord
+    else synthStopDrone(synth);
+    if (performance.now() - since < TAP_MS) synthPluck(synth, dyadFrequencies(cents));
+  },
 });
 
 // ---------------------------------------------------------------- controls
@@ -355,20 +375,61 @@ function rebuildMinima() {
 }
 
 // ---------------------------------------------------------------- interaction
+// What a drag on the landscape does (the Orbit / Drone switch, or D): orbit turns the camera;
+// drone holds a drone of the chord under the pointer, dragging the pin along with it, until
+// let go. Either way a click pins and plays a chord.
+const DRAG_MODES = {
+  orbit: { verb: 'orbit', tip: 'Drag to orbit, scroll to zoom, click to pin and play a chord.' },
+  drone: { verb: 'drone', tip: 'Hold to drone the chord under the pointer and drag to move the pin, by ear; let go to stop. A middle-button drag orbits; scroll to zoom; a click pins and plays a chord.' },
+};
+let dragMode = localStorage.getItem('dragMode') === 'drone' ? 'drone' : 'orbit';
+function setDragMode(mode) {
+  dragMode = mode;
+  localStorage.setItem('dragMode', mode);
+  for (const button of document.querySelectorAll('#drag-mode button')) button.setAttribute('aria-pressed', button.dataset.mode === mode);
+  canvas.dataset.tip = DRAG_MODES[mode].tip;
+  document.querySelector('#hint .drag-verb').textContent = DRAG_MODES[mode].verb;
+}
+setDragMode(dragMode);
+for (const button of document.querySelectorAll('#drag-mode button')) button.onclick = () => setDragMode(button.dataset.mode);
+
+// pin the point under the pointer, if it's over the surface
+function pinUnder(event) {
+  const hit = rendererPick(renderer, event.clientX, event.clientY);
+  if (!hit) return false;
+  state.ref = null;
+  setPin(pointAt(hit));
+  return true;
+}
+
+// A middle-button drag always orbits, whatever the switch says (and its click does nothing).
 let down = null;
 canvas.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0) return;
+  if (down || (event.button !== 0 && event.button !== 1)) return;
   canvas.setPointerCapture(event.pointerId);
-  down = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
+  const middle = event.button === 1;
+  down = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false, middle, orbit: middle || dragMode === 'orbit' };
+  if (!down.orbit && pinUnder(event)) {
+    state.hover = null; // the drone follows the pin (see the loop)
+    surfaceDrone = { since: performance.now() };
+    if (!state.drone) synthStartDrone(synth, frequenciesOf(state.pin));
+  }
 });
 canvas.addEventListener('pointermove', (event) => {
   if (down) {
     if (!down.moved && Math.hypot(event.clientX - down.x, event.clientY - down.y) > 4) {
       down.moved = true;
-      canvas.classList.add('dragging');
+      if (down.orbit) canvas.classList.add('dragging');
       state.hover = null;
     }
-    if (down.moved) rendererOrbit(renderer, event.clientX - down.lastX, event.clientY - down.lastY);
+    if (!down.orbit) {
+      if (surfaceDrone || down.moved) pinUnder(event);
+      // dragged on from off the surface: start there
+      if (!surfaceDrone && rendererPick(renderer, event.clientX, event.clientY)) {
+        surfaceDrone = { since: -Infinity }; // not a tap
+        if (!state.drone) synthStartDrone(synth, frequenciesOf(state.pin));
+      }
+    } else if (down.moved) rendererOrbit(renderer, event.clientX - down.lastX, event.clientY - down.lastY);
     down.lastX = event.clientX;
     down.lastY = event.clientY;
     return;
@@ -376,19 +437,26 @@ canvas.addEventListener('pointermove', (event) => {
   const hit = rendererPick(renderer, event.clientX, event.clientY);
   state.hover = hit ? pointAt(hit) : null;
 });
-canvas.addEventListener('pointerup', (event) => {
-  if (down && !down.moved) {
-    const hit = rendererPick(renderer, event.clientX, event.clientY);
-    if (hit) {
-      state.ref = null;
-      setPin(pointAt(hit));
-      state.hover = state.pin;
-      play(false);
-    }
-  }
+function letGoOfSurface(event) {
+  if (!down) return;
+  const tapped = !down.moved && !down.middle;
   down = null;
   canvas.classList.remove('dragging');
-});
+  if (surfaceDrone) {
+    const quick = performance.now() - surfaceDrone.since < TAP_MS;
+    surfaceDrone = null;
+    if (!state.drone) synthStopDrone(synth);
+    if (tapped && quick && event.type === 'pointerup') play(false); // a click: play it as a note
+    state.hover = state.pin;
+  } else if (tapped && event.type === 'pointerup' && pinUnder(event)) {
+    state.hover = state.pin;
+    play(false);
+  }
+}
+canvas.addEventListener('pointerup', letGoOfSurface);
+canvas.addEventListener('pointercancel', letGoOfSurface);
+// stops the browser's middle-click autoscroll on Windows and Linux
+canvas.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
 canvas.addEventListener('pointerleave', () => {
   if (!down) state.hover = null;
 });
@@ -405,11 +473,11 @@ const ZOOM_STEP = 1.25; // camera distance factor per button press
 zoomSlider.addEventListener('input', () => rendererSetZoomLevel(renderer, zoomSlider.value / 100));
 $('zoom-in').onclick = () => rendererZoom(renderer, 1 / ZOOM_STEP);
 $('zoom-out').onclick = () => rendererZoom(renderer, ZOOM_STEP);
-// The control hangs below the top-right buttons, whose rows wrap with the width.
+// It and the Orbit / Drone switch hang below the top-right buttons, whose rows wrap with the width.
 const hudRow = document.querySelector('#topbar .hud-row');
 new ResizeObserver(() => {
   const bottom = hudRow.getBoundingClientRect().bottom - $('stage').getBoundingClientRect().top;
-  $('zoom').style.setProperty('--hud-bottom', `${Math.round(bottom)}px`);
+  $('scene').style.setProperty('--hud-bottom', `${Math.round(bottom)}px`);
 }).observe($('topbar'));
 
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] };
@@ -429,7 +497,7 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   const key = event.key.toLowerCase();
-  if (key === ' ' || key === 'enter' || key === 'a' || key === 'r' || key === 'n' || key === 'p' || key === 's') {
+  if (key === ' ' || key === 'enter' || key === 'a' || key === 'd' || key === 'r' || key === 'n' || key === 'p' || key === 's') {
     event.preventDefault();
     if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
   }
@@ -437,6 +505,7 @@ window.addEventListener('keydown', (event) => {
     if (!event.repeat) holdStart(`key ${key}`, HELD_KEYS[key]());
   } else if (key === ' ') toggleDrone();
   else if (key === 'a') play(true);
+  else if (key === 'd') setDragMode(dragMode === 'orbit' ? 'drone' : 'orbit');
   else if (key === 'r') rendererResetCamera(renderer);
   else if (key === 'p') playPartial();
   else if (key === 's') stopAll();
@@ -505,6 +574,7 @@ function toggleDrone() {
 function stopAll() {
   synthStopAll(synth);
   state.drone = padDrone = false;
+  curveDrone = surfaceDrone = null;
   setDroneButton();
   heldNotes.clear();
 }
@@ -574,7 +644,7 @@ function updateReadout() {
     curveMarkerKey = key;
     dyadCurveSetMarkers(curve, markers);
   }
-  if (state.drone || padDrone) synthRetuneDrone(synth, frequencies);
+  if ((state.drone || padDrone || surfaceDrone) && !curveDrone) synthRetuneDrone(synth, frequencies);
 }
 
 // ---------------------------------------------------------------- chord tuner
