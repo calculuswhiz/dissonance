@@ -97,23 +97,26 @@ onTimbreChange();
 
 let curveMarkerKey = null; // markers last sent to the curve, so unchanged ones aren't redrawn
 // Held on the curve, the root and the interval under the pointer play as (the Drone / Note
-// switch, remembered):
+// switch; a pick is remembered):
+// - note (the default): a note of the instrument, held until let go like the Play buttons'
+//   (a tap holds it for SYNTH_CLICK_HOLD). Sliding leaves it be.
 // - drone: a drone following the pointer along, over any other drone. A tap (shorter than
 //   TAP_MS) is played as a click instead.
-// - note: a note of the instrument, held until let go like the Play buttons' (a tap holds it
-//   for SYNTH_CLICK_HOLD). Sliding leaves it be.
 const dyadFrequencies = (cents) => [state.f0, state.f0 * 2 ** (cents / 1200)];
-let curvePlay = localStorage.getItem('curvePlay') === 'note' ? 'note' : 'drone';
-function setCurvePlay(mode) {
-  curvePlay = mode;
-  localStorage.setItem('curvePlay', mode);
+let curvePlay = localStorage.getItem('curvePress') === 'drone' ? 'drone' : 'note';
+function showCurvePlay() {
   for (const button of document.querySelectorAll('#curve-play button')) {
-    button.classList.toggle('on', button.dataset.play === mode);
-    button.setAttribute('aria-pressed', button.dataset.play === mode);
+    button.classList.toggle('on', button.dataset.play === curvePlay);
+    button.setAttribute('aria-pressed', button.dataset.play === curvePlay);
   }
 }
-setCurvePlay(curvePlay);
-for (const button of document.querySelectorAll('#curve-play button')) button.onclick = () => setCurvePlay(button.dataset.play);
+showCurvePlay();
+for (const button of document.querySelectorAll('#curve-play button'))
+  button.onclick = () => {
+    curvePlay = button.dataset.play;
+    localStorage.setItem('curvePress', curvePlay);
+    showCurvePlay();
+  };
 const curve = createDyadCurve($('curve'), {
   onGrab: (cents) => {
     if (curvePlay === 'note') return holdStart('curve', synthNoteOn(synth, dyadFrequencies(cents)));

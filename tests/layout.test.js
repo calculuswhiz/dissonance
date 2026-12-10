@@ -29,7 +29,9 @@ const footFits = (app, panel) => {
 const assertTopBarFits = (app) => {
   const nav = appBox(app, '#nav');
   const items = ['#about-btn', '.nav-tabs', '#scope', '#stage-btn', '#stop-btn', '#help-btn'].filter((selector) => displayed(app, selector)).map((selector) => appBox(app, selector));
-  assertTrue(items.every((box) => box.shown && box.right <= nav.right && Math.abs(box.top - items[0].top) < 8), 'every item shown, on one row, inside the bar');
+  // one row: centred on one line (the brand fills the bar's height, the rest are shorter)
+  const middle = (box) => (box.top + box.bottom) / 2;
+  assertTrue(items.every((box) => box.shown && box.left >= nav.left && box.right <= nav.right && Math.abs(middle(box) - middle(items[0])) < 4), 'every item shown, on one row, inside the bar');
   assertTrue(items.every((box, i) => i === 0 || box.left >= items[i - 1].right), 'no overlaps');
   const tabs = appQuery(app, '.nav-tabs');
   assertTrue(tabs.scrollWidth <= tabs.clientWidth, `the panel tabs aren't cut off (${tabs.scrollWidth} px in ${tabs.clientWidth})`);
@@ -193,12 +195,26 @@ suite('Layout', () => {
       appClose(app);
     }
     let app = await appOpen();
-    assertEqual(played(app), 'drone', 'drone to start with');
-    appClick(app, '#curve-play [data-play="note"]');
-    assertEqual(played(app), 'note', 'Note picked');
+    assertEqual(played(app), 'note', 'Note to start with');
+    appClick(app, '#curve-play [data-play="drone"]');
+    assertEqual(played(app), 'drone', 'Drone picked');
     appClose(app);
     app = await appOpen({ keepStorage: true });
-    assertEqual(played(app), 'note', 'still Note after a reload');
+    assertEqual(played(app), 'drone', 'still Drone after a reload');
+  });
+
+  test('the docked Root slider keeps room: beside the title where the dock is wide, under it where narrow', async () => {
+    for (const [width, height] of [[800, 640], [900, 700], [1100, 800], [1280, 800], [1600, 900]]) {
+      const app = await appOpen({ width, height });
+      assertTrue(appQuery(app, '#dock').contains(appQuery(app, '#sec-curve')), `docked at ${width}×${height}`);
+      const dock = appBox(app, '#dock'), slider = appBox(app, '#f0'), switcher = appBox(app, '#curve-play'), fold = appBox(app, '#curve-fold');
+      assertTrue(slider.width >= 180, `the slider is ${Math.round(slider.width)} px wide at ${width}×${height} (dock ${Math.round(dock.width)} px)`);
+      const ownRow = slider.top >= switcher.bottom;
+      assertTrue(ownRow || slider.left > switcher.right, `the slider clear of the switch at ${width}×${height}`);
+      // the readout ends before the fold button on a shared row, inside the dock on its own
+      assertTrue(fold.right <= dock.right && appBox(app, '#f0-out').right <= (ownRow ? dock.right : fold.left), `fits at ${width}×${height}`);
+      appClose(app);
+    }
   });
 
   test('the docked Dyad curve folds down to its title and Root slider, and stays folded', async () => {
